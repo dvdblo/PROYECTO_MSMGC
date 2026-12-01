@@ -1,0 +1,108 @@
+# Blender 5.2.0 LTS MTL File: 'None'
+# www.blender.org
+
+newmtl snowy-cabin_body_pbr
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+map_Kd snowy-cabin_body_basecolor.jpg
+map_Pm snowy-cabin_body_metallic-snowy-cabin_body_roughness_metallic.jpg
+map_Pr snowy-cabin_body_metallic-snowy-cabin_body_roughness_roughness.jpg
+map_Bump -bm 1.000000 snowy-cabin_body_normal.jpg
+
+newmtl snowy-cabin_bulb_beeren_rot_x
+Kd 0.401978 0.093059 0.116971
+Ks 0.500000 0.500000 0.500000
+Ke 0.624485 0.105274 0.129716
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.300000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+
+newmtl snowy-cabin_bulb_himmel_x
+Kd 0.212231 0.341914 0.508881
+Ks 0.500000 0.500000 0.500000
+Ke 0.299206 0.514012 0.769493
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.300000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+
+newmtl snowy-cabin_bulb_licht_warm_x
+Kd 0.552011 0.456411 0.262251
+Ks 0.500000 0.500000 0.500000
+Ke 1.000000 0.791298 0.391572
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.300000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+
+newmtl snowy-cabin_bulb_mint_x
+Kd 0.181164 0.396755 0.337164
+Ks 0.500000 0.500000 0.500000
+Ke 0.247210 0.605199 0.474404
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.300000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+
+newmtl snowy-cabin_bulb_rosa_x
+Kd 0.491021 0.296138 0.337164
+Ks 0.500000 0.500000 0.500000
+Ke 0.784230 0.431388 0.474404
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.300000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000
+
+newmtl snowy-cabin_window_glow_x
+Kd 0.896269 0.651406 0.238398
+Ks 0.500000 0.500000 0.500000
+Ke 1.434031 1.042249 0.381436
+Ni 1.500000
+d 1.000000
+illum 2
+Pr 0.400000
+Pm 0.000000
+Ps 0.000000
+Pc 0.000000
+Pcr 0.030000
+aniso 0.000000
+anisor 0.000000

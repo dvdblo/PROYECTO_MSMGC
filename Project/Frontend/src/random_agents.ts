@@ -22,6 +22,10 @@ import { randomColor } from '../libs/color.ts';
 import { Object3DProgram } from '../libs/object3d_multi_shader.ts';
 import { Camera3D } from '../libs/camera3d.ts';
 import { cubeFaceColors } from '../libs/shapes.ts';
+import { ObjLoader, type ObjArrays } from '../libs/obj_loader.js';
+import trineo from './../assets/sleigh-obj/sleigh.obj?raw';
+import trineoMtl from './../assets/sleigh-obj/sleigh.mtl?raw';
+import trineoTexture from './../assets/sleigh-obj/sleigh_body_basecolor.jpg';
 
 // Functions and arrays for the communication with the API
 import { agents, obstacles, initAgentsModel,
@@ -63,29 +67,41 @@ class APIConnectionScene extends Scene {
             [0, 0, 10],
             [0, 0, 0]);
         // Place the camera in a different position, where it can view the scene
-        this.camera.panOffset = [0, 8, 0];
+        this.camera.panOffset = [0, 0, 0];
         // Make the camera respond to keyboard events
         this.camera.setupControls();
 
         // Create a base cube object to be replicated in the scene
-        this.object = this.addObject('cube', 'color', cubeFaceColors(0.5), randomColor());
+        const loader = new ObjLoader();
+
+        // Primero cargamos los materiales
+        loader.loadMtl(trineoMtl);
+
+        // Después cargamos la geometría del modelo
+        const objArrays: ObjArrays = loader.loadObj(trineo);
+
+        // Creamos el objeto utilizando la geometría OBJ
+        this.object = this.addObject('cube', 'color', objArrays, [1, 1, 1, 1]);
+
+        // Cargamos la imagen como textura
+        this.object.texture = twgl.createTexture(gl, {
+            src: trineoTexture,
+            flipY: true,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
     }
 
     prepareObject(object: Object3DProgram, viewProjectionMatrix: Mat4): void {
-        // Get the WebGL context and program info
-
-        // Prepare the vector for translation and scale
         const v3_tra: Vec3 = object.posArray;
         const v3_sca: Vec3 = object.scaArray;
 
-        // Create the individual transform matrices
         const scaMat: Mat4 = M4.scale(v3_sca);
         const rotXMat: Mat4 = M4.rotationX(object.transforms.rr.x);
         const rotYMat: Mat4 = M4.rotationY(object.transforms.rr.y);
         const rotZMat: Mat4 = M4.rotationZ(object.transforms.rr.z);
         const traMat: Mat4 = M4.translation(v3_tra);
 
-        // Create the composite matrix with all transformations
         let transforms: Mat4 = M4.identity();
         transforms = M4.multiply(scaMat, transforms);
         transforms = M4.multiply(rotXMat, transforms);
@@ -93,25 +109,25 @@ class APIConnectionScene extends Scene {
         transforms = M4.multiply(rotZMat, transforms);
         transforms = M4.multiply(traMat, transforms);
 
-        // Apply the projection to the final matrix for the
-        // World-View-Projection
         const wvpMat: Mat4 = M4.multiply(viewProjectionMatrix, transforms);
-
-        // The matrix to be used for normal transformations
         const normalMat = M4.transpose(M4.inverse(transforms));
 
-        let uniforms = {
+        const uniforms = {
             u_world: transforms,
             u_worldViewProjection: wvpMat,
             u_worldInverseTransform: normalMat,
-            u_ambientColor: object.color,
-            u_diffuseColor: object.color,
-            u_specularColor: object.color,
+            u_ambientLight: [0.2, 0.2, 0.2, 1],
+            u_diffuseLight: [0.7, 0.7, 0.7, 1],
+            u_specularLight: [0.3, 0.3, 0.3, 1],
             u_shininess: object.shininess,
-        }
+            u_lightWorldPosition: [10, 0, 10],
+            u_viewWorldPosition: this.camera.posArray,
+            u_texture: object.texture,
+        };
 
         this.drawObject('cube', uniforms);
     }
+
 
     // Function to do the actual display of the scene
     async render(deltaTime: number): Promise<number> {
