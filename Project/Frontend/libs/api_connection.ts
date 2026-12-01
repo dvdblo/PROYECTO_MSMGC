@@ -5,10 +5,9 @@
  * 2026-09-04
  */
 
-
 'use strict';
 
-import { randomColor } from '../libs/color.ts';
+import { type Color } from '../libs/color.ts';
 import { Object3DProgram } from './object3d_multi_shader';
 import { Scene } from '../libs/scene_multi_shader.js';
 
@@ -21,10 +20,17 @@ export const obstacles: Object3DProgram[] = [];
 
 // Define the data object to send to the server
 const initData = {
-    NAgents: 20,
-    width: 28,
-    height: 28
+    NAgents: 1
 };
+
+// Define the colors for each type of object
+const carColor: Color = [0.1, 0.35, 0.9, 1];
+const buildingColor: Color = [0.45, 0.45, 0.45, 1];
+const roadColor: Color = [0.2, 0.2, 0.2, 1];
+const redLightColor: Color = [0.9, 0.1, 0.1, 1];
+const greenLightColor: Color = [0.1, 0.8, 0.2, 1];
+const destinationColor: Color = [1, 0.8, 0.1, 1];
+
 
 
 /* FUNCTIONS FOR THE INTERACTION WITH THE MESA SERVER */
@@ -34,22 +40,18 @@ const initData = {
  */
 export async function initAgentsModel() {
     try {
-        // Send a POST request to the agent server to initialize the model
         let response = await fetch(agent_server_uri + "init", {
             method: 'POST',
             headers: { 'Content-Type':'application/json' },
             body: JSON.stringify(initData)
         });
 
-        // Check if the response was successful
         if (response.ok) {
-            // Parse the response as JSON and log the message
             let result = await response.json();
             console.log(result.message);
         }
 
     } catch (error) {
-        // Log any errors that occur during the request
         console.log(error);
     }
 }
@@ -61,85 +63,133 @@ export async function getAgents(
     scene: Scene,
     name: string,
 ) {
+    console.log("Executing getAgents...");
     try {
-        // Send a GET request to the agent server to retrieve the agent positions
         let response = await fetch(agent_server_uri + "getAgents");
 
-        // Check if the response was successful
         if (response.ok) {
-            // Parse the response as JSON
             let result = await response.json();
 
-            // Log the agent positions
-            //console.log("getAgents positions: ", result.positions)
-
-            // Check if the agents array is empty
             if (agents.length == 0) {
-                // Create new agents and add them to the agents array
                 for (const agent of result.positions) {
-                    const newAgent = scene.duplicateObject(name + agent.id, name, randomColor());
+                    const newAgent = scene.duplicateObject(
+                        name + agent.id,
+                        name,
+                        carColor
+                    );
+
                     newAgent.id = agent.id;
                     newAgent.setPosition(agent.x, agent.y, agent.z);
-                    // Store the initial position
                     newAgent['oldPosArray'] = newAgent.posArray;
                     agents.push(newAgent);
                 }
-                // Log the agents array
-                //console.log("Agents:", agents);
 
             } else {
-                // Update the positions of existing agents
                 for (const agent of result.positions) {
-                    const current_agent = agents.find((object3d) => object3d.id == agent.id);
+                    const current_agent = agents.find(
+                        (object3d) => object3d.id == agent.id
+                    );
 
-                    // Check if the agent exists in the agents array
-                    if(current_agent != undefined){
-                        // Update the agent's position
+                    if (current_agent != undefined) {
                         current_agent.oldPosArray = current_agent.posArray;
-                        current_agent.setPosition(agent.x, agent.y, agent.z);
+                        current_agent.setPosition(
+                            agent.x,
+                            agent.y,
+                            agent.z
+                        );
                     }
-
-                    //console.log("OLD: ", current_agent.oldPosArray,
-                    //            " NEW: ", current_agent.posArray);
                 }
             }
         }
 
     } catch (error) {
-        // Log any errors that occur during the request
         console.log(error);
     }
 }
 
 /*
- * Retrieves the current positions of all obstacles from the agent server.
+ * Retrieves the current positions and information of all static objects.
  */
 export async function getObstacles(
     scene: Scene,
     name: string,
 ) {
+    console.log("Executing getObstacles...");
     try {
-        // Send a GET request to the agent server to retrieve the obstacle positions
-        let response = await fetch(agent_server_uri + "getObstacles");
+        let response = await fetch(agent_server_uri + "getObstacles");  
 
-        // Check if the response was successful
         if (response.ok) {
-            // Parse the response as JSON
             let result = await response.json();
-
-            // Create new obstacles and add them to the obstacles array
+            console.log("Static objects received:", result.positions);
+            console.log("Number of static objects:", result.positions.length);
             for (const obstacle of result.positions) {
-                const newObstacle = scene.duplicateObject(name + obstacle.id, name, randomColor());
-                newObstacle.id = obstacle.id;
-                newObstacle.setPosition(obstacle.x, obstacle.y, obstacle.z);
-                obstacles.push(newObstacle);
+
+                const current_obstacle = obstacles.find(
+                    (object3d) => object3d.id == obstacle.id
+                );
+
+                if (current_obstacle == undefined) {
+
+                    // Select the color according to the object type
+                    let objectColor: Color = buildingColor;
+
+                    switch (obstacle.type) {
+                        case "building":
+                            objectColor = buildingColor;
+                            break;
+
+                        case "road":
+                            objectColor = roadColor;
+                            break;
+
+                        case "traffic_light":
+                            objectColor = obstacle.state
+                                ? greenLightColor
+                                : redLightColor;
+                            break;
+
+                        case "destination":
+                            objectColor = destinationColor;
+                            break;
+                    }
+
+                    const newObstacle = scene.duplicateObject(
+                        name + obstacle.id,
+                        name,
+                        objectColor
+                    );
+
+                    newObstacle.id = obstacle.id;
+                    newObstacle.setPosition(
+                        obstacle.x,
+                        obstacle.y,
+                        obstacle.z
+                    );
+
+                    // Store the object type and additional information
+                    (newObstacle as any).type = obstacle.type;
+                    (newObstacle as any).direction = obstacle.direction;
+                    (newObstacle as any).state = obstacle.state;
+
+                    obstacles.push(newObstacle);
+                    console.log("Created:", obstacle.type, obstacle.id);
+                } else {
+
+                    // Update information of existing objects
+                    (current_obstacle as any).state = obstacle.state;
+                    (current_obstacle as any).direction = obstacle.direction;
+
+                    // Update traffic light color
+                    if (obstacle.type == "traffic_light") {
+                        current_obstacle.color = obstacle.state
+                            ? greenLightColor
+                            : redLightColor;
+                    }
+                }
             }
-            // Log the obstacles array
-            //console.log("Obstacles:", obstacles);
         }
 
     } catch (error) {
-        // Log any errors that occur during the request
         console.log(error);
     }
 }
@@ -152,19 +202,14 @@ export async function update(
     name: string,
 ) {
     try {
-        // Send a request to the agent server to update the agent positions
         let response = await fetch(agent_server_uri + "update");
 
-        // Check if the response was successful
         if (response.ok) {
-            // Retrieve the updated agent positions
             await getAgents(scene, name);
-            // Log a message indicating that the agents have been updated
-            //console.log("Updated agents");
+            await getObstacles(scene, name);
         }
 
     } catch (error) {
-        // Log any errors that occur during the request
         console.log(error);
     }
 }
