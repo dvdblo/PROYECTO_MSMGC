@@ -70,13 +70,46 @@ class APIConnectionScene extends Scene {
         // Create a base cube object to be replicated in the scene
         this.object = this.addObject('cube', 'color', cubeFaceColors(0.5), randomColor());
     }
-
+    
     prepareObject(object: Object3DProgram, viewProjectionMatrix: Mat4): void {
         // Get the WebGL context and program info
 
         // Prepare the vector for translation and scale
         const v3_tra: Vec3 = object.posArray;
         const v3_sca: Vec3 = object.scaArray;
+
+        // Define the scale according to the object type
+        const objectType = (object as any).type;
+
+        switch (objectType) {
+            case "road":
+                // Roads are flat surfaces
+                v3_sca[0] = 1;
+                v3_sca[1] = 0.05;
+                v3_sca[2] = 1;
+                break;
+
+            case "building":
+                // Buildings are taller
+                v3_sca[0] = 0.9;
+                v3_sca[1] = 1.5;
+                v3_sca[2] = 0.9;
+                break;
+
+            case "traffic_light":
+                // Traffic lights are small vertical objects
+                v3_sca[0] = 0.15;
+                v3_sca[1] = 0.8;
+                v3_sca[2] = 0.15;
+                break;
+
+            case "destination":
+                // Destinations are small markers
+                v3_sca[0] = 0.4;
+                v3_sca[1] = 0.15;
+                v3_sca[2] = 0.4;
+                break;
+        }
 
         // Create the individual transform matrices
         const scaMat: Mat4 = M4.scale(v3_sca);
@@ -93,8 +126,7 @@ class APIConnectionScene extends Scene {
         transforms = M4.multiply(rotZMat, transforms);
         transforms = M4.multiply(traMat, transforms);
 
-        // Apply the projection to the final matrix for the
-        // World-View-Projection
+        // Apply the projection to the final matrix
         const wvpMat: Mat4 = M4.multiply(viewProjectionMatrix, transforms);
 
         // The matrix to be used for normal transformations
@@ -157,16 +189,17 @@ class APIConnectionScene extends Scene {
         viewProjectionMatrix: Mat4,
         deltaTime: number
     ): void {
+        console.log("Obstacles to render:", obstacles.length);
         for (const object of obstacles) {
                 this.prepareObject(object, viewProjectionMatrix);
         }
-
     }
 
     renderAgents(
         viewProjectionMatrix: Mat4,
         deltaTime: number
     ): void {
+        console.log("Agentes a dibujar:", agents.length);
         for (const object of agents) {
                 this.prepareObject(object, viewProjectionMatrix);
         }
@@ -199,13 +232,16 @@ async function main(): Promise<number> {
 
     const scene = new APIConnectionScene(gl);
 
-    // Initialize the agents model
+    console.log("1. Initializing model...");
     await initAgentsModel();
 
-    // Get the agents and obstacles
+    console.log("2. Getting agents...");
     await getAgents(scene, 'cube');
+
+    console.log("3. Getting obstacles...");
     await getObstacles(scene, 'cube');
 
+    console.log("4. Initializing scene...");
     scene.setupUI();
     scene.draw(0);
 
