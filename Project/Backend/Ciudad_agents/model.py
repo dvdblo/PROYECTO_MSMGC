@@ -140,10 +140,6 @@ class CityModel(Model):
         if not destination_cells:
             raise ValueError("There are no destinations in the city map.")
 
-        # Check if there are enough road cells for all cars
-        if N > len(road_cells):
-            raise ValueError("There are not enough road cells for all cars.")
-
         print("\n--- CITY MODEL DEBUG ---")
         print("Road cells:", len(road_cells))
         print("Destination cells:", len(destination_cells))
@@ -184,7 +180,6 @@ class CityModel(Model):
         print("\n--- FIRST 10 ROAD CONNECTIONS ---")
 
         for cell in road_cells[:10]:
-
             road = get_agent(cell, Road)
             neighbors = get_neighbors(self, cell)
 
@@ -218,8 +213,7 @@ class CityModel(Model):
                 nx = x + dx
                 ny = y + dy
 
-                if (0 <= nx < self.width and
-                        0 <= ny < self.height):
+                if (0 <= nx < self.width and 0 <= ny < self.height):
 
                     adjacent_cell = self.grid[(nx, ny)]
 
@@ -250,11 +244,9 @@ class CityModel(Model):
         print("----------------------------------------\n")
 
         for destination in destination_cells:
-
             incoming_roads = []
 
             for cell in road_cells:
-
                 if destination in get_neighbors(self, cell):
                     incoming_roads.append(cell.coordinate)
 
@@ -265,17 +257,38 @@ class CityModel(Model):
 
         print("-----------------------------\n")
 
+        # Check whether destinations can be reached from any road
+        print("\n--- ASTAR VALIDATION DEBUG ---")
+
+        reachable_count = 0
+        unreachable_destinations = []
+        for destination in destination_cells:
+            reachable_roads = []
+            for cell in road_cells:
+                path = astar(self, cell, destination)
+                if path is not None and len(path) > 0:
+                    reachable_roads.append(cell.coordinate)
+            if reachable_roads:
+                reachable_count += 1
+            else:
+                unreachable_destinations.append(destination.coordinate)
+            print(
+                "Destination:", destination.coordinate,
+                "| Reachable roads:", len(reachable_roads)
+            )
+        print("\nDestinations reachable:", reachable_count)
+        print("Destinations unreachable:", unreachable_destinations)
+        print("--------------------------------\n")
+
         # Identify road cells that can reach at least one destination
         valid_start_cells = []
 
         # Check all road cells and identify their reachable destinations
         for start_cell in road_cells:
-
             reachable_destinations = []
 
             # Check all available destinations
             for destination in destination_cells:
-
                 path = astar(self, start_cell, destination)
 
                 if path is not None and len(path) > 0:
@@ -289,135 +302,246 @@ class CityModel(Model):
                     (start_cell, reachable_destinations)
                 )
         
-        # Create a list of possible starting cells for each destination
-        destination_start_options = {
-            destination: []
-            for destination in destination_cells
-        }
+        # Identify the four corners of the map
+        corner_coordinates = [
+            (0, 0),
+            (self.width - 1, 0),
+            (0, self.height - 1),
+            (self.width - 1, self.height - 1)
+        ]
 
-        # Identify which starting cells can reach each destination
-        for start_cell, reachable_destinations in valid_start_cells:
+        # Identify the closest valid road to each corner
+        self.corner_start_cells = []
 
-            for destination, path in reachable_destinations:
+        for corner in corner_coordinates:
 
-                destination_start_options[destination].append(
-                    (start_cell, path)
+            # Find the closest roads that can reach a destination
+            closest_distance = float("inf")
+            closest_roads = []
+
+            for cell, reachable_destinations in valid_start_cells:
+
+                distance = (
+                    abs(cell.coordinate[0] - corner[0]) +
+                    abs(cell.coordinate[1] - corner[1])
                 )
 
-        # Display the number of available starting cells per destination
-        print("\n--- AVAILABLE STARTING CELLS PER DESTINATION ---")
+                if distance < closest_distance:
+                    closest_distance = distance
+                    closest_roads = [(cell, reachable_destinations)]
 
-        for destination, options in destination_start_options.items():
+                elif distance == closest_distance:
+                    closest_roads.append(
+                        (cell, reachable_destinations)
+                    )
+
+            if closest_roads:
+                selected_road = self.random.choice(closest_roads)
+
+                # Avoid adding the same starting cell more than once
+                if selected_road[0] not in [
+                    cell for cell, destinations in self.corner_start_cells
+                ]:
+                    self.corner_start_cells.append(selected_road)
+
+        # Display available corner starting positions
+        print("\n--- CORNER STARTING POSITIONS ---")
+        for cell, reachable_destinations in self.corner_start_cells:
             print(
-                f"Destination {destination.coordinate}: "
-                f"{len(options)} available starting cells"
+                f"Position: {cell.coordinate} | "
+                f"Reachable destinations: {len(reachable_destinations)}"
             )
+        print("---------------------------------\n")
+        # Identify all destinations reachable from the selected corners
+        all_reachable_destinations = set()
+        print("\n--- DESTINATIONS REACHABLE FROM CORNERS ---")
+        for cell, reachable_destinations in self.corner_start_cells:
+            corner_destinations = {
+                destination
+                for destination, path in reachable_destinations
+            }
+            all_reachable_destinations.update(corner_destinations)
+            print(
+                f"Corner {cell.coordinate} | "
+                f"Reachable destinations: "
+                f"{len(corner_destinations)}"
+            )
+        print(
+            f"\nTotal reachable destinations: "
+            f"{len(all_reachable_destinations)}/{len(destination_cells)}"
+        )
+        unreachable_destinations = (
+            set(destination_cells) - all_reachable_destinations
+        )
+        if unreachable_destinations:
+            print("Destinations unreachable from all selected corners:")
+            for destination in unreachable_destinations:
+                print(destination.coordinate)
+        else:
+            print("All destinations are reachable from at least one corner.")
+        print("---------------------------------------------\n")
 
-        # Remove destinations that cannot be reached from any road
-        destination_start_options = {
-            destination: options
-            for destination, options in destination_start_options.items()
-            if options
-        }
-
-        # Check if there are enough valid starting cells
-        if N > len(valid_start_cells):
+        if N > 0 and not self.corner_start_cells:
             raise ValueError(
-                f"Only {len(valid_start_cells)} valid starting cells "
-                f"are available, but {N} cars were requested."
+                "There are no roads that can reach a destination."
             )
 
         # Initialize the counter for each reachable destination
-        destination_counts = {
+        self.destination_counts = {
             destination: 0
-            for destination in destination_start_options
+            for destination in destination_cells
         }
 
-        # Keep track of starting cells already occupied by cars
-        used_start_cells = set()
+        # Configure automatic car generation
+        self.total_cars = N
+        self.cars_created = 0
+        self.current_step = 0
+        self.spawn_interval = 10
 
-        # Create all the moving agents
-        for i in range(N):
-
-            # Get destinations that still have available starting cells
-            available_destinations = {}
-
-            for destination, options in destination_start_options.items():
-
-                available_starts = [
-                    (start_cell, path)
-                    for start_cell, path in options
-                    if start_cell not in used_start_cells
-                ]
-
-                if available_starts:
-                    available_destinations[destination] = available_starts
-
-            # Check if there are available destinations
-            if not available_destinations:
-                raise ValueError(
-                    "There are no more available starting cells."
-                )
-
-            # Find the minimum number of cars assigned to a destination
-            min_cars = min(
-                destination_counts[destination]
-                for destination in available_destinations
-            )
-
-            # Get destinations with the minimum number of assigned cars
-            least_assigned_destinations = [
-                destination
-                for destination in available_destinations
-                if destination_counts[destination] == min_cars
-            ]
-
-            # Randomly select one of the least assigned destinations
-            destination = self.random.choice(least_assigned_destinations)
-
-            # Randomly select an available starting cell for that destination
-            start_cell, path = self.random.choice(
-                available_destinations[destination]
-            )
-
-            # Create the car
-            car = Car(
-                self,
-                cell=start_cell,
-                unique_id=f"{1000+i}"
-            )
-
-            # Assign the destination and its A* path
-            car.destination = destination
-            car.path = path
-
-            # Mark the starting cell as occupied
-            used_start_cells.add(start_cell)
-
-            # Update the destination counter
-            destination_counts[destination] += 1
-
-            print(
-                f"Car {car.unique_id}: "
-                f"Start {start_cell.coordinate} -> "
-                f"Destination {destination.coordinate} | "
-                f"Path length: {len(path)}"
-            )
-
-        # Display the final destination distribution
-        print("\n--- DESTINATION DISTRIBUTION ---")
-
-        for destination, total in destination_counts.items():
-            print(
-                f"Destination {destination.coordinate}: "
-                f"{total} cars"
-            )
-
-        print("--------------------------------\n")
+        print(f"Total cars to generate: {self.total_cars}")
+        print(f"Car generation interval: every {self.spawn_interval} steps")
 
         self.running = True
+
+    def create_car(self):
+        from .pathfinding import astar
+
+        print("\n--- GENERATING CAR ---")
+        print(f"Cars created: {self.cars_created}/{self.total_cars}")
+
+        if self.cars_created >= self.total_cars:
+            print("All requested cars have been generated.")
+            return
+
+        # Identify the available starting corners
+        available_corners = []
+
+        for cell, reachable_destinations in self.corner_start_cells:
+
+            occupied = any(
+                isinstance(agent, Car)
+                for agent in cell.agents
+            )
+
+            print(f"Corner {cell.coordinate} | " f"Occupied: {occupied}")
+
+            if not occupied:
+                available_corners.append(
+                    (cell, reachable_destinations)
+                )
+
+        if not available_corners:
+            print("No available corners to generate a car.")
+            return
+
+        # Identify all destinations reachable from available corners
+        destination_options = {}
+
+        for cell, reachable_destinations in available_corners:
+
+            for destination, old_path in reachable_destinations:
+
+                if destination not in destination_options:
+                    destination_options[destination] = []
+
+                destination_options[destination].append(cell)
+
+        if not destination_options:
+            print("No reachable destinations from available corners.")
+            return
+
+        # Find the destinations with fewer assigned cars globally
+        min_cars = min(
+            self.destination_counts[destination]
+            for destination in destination_options
+        )
+
+        least_assigned_destinations = [
+            destination
+            for destination in destination_options
+            if self.destination_counts[destination] == min_cars
+        ]
+
+        # Select one of the least assigned destinations
+        destination = self.random.choice(
+            least_assigned_destinations
+        )
+
+        # Select a starting corner that can reach the destination
+        possible_starts = destination_options[destination]
+
+        start_cell = self.random.choice(possible_starts)
+
+        # Calculate an independent path for this car
+        path = astar(self, start_cell, destination)
+
+        if path is None or len(path) == 0:
+            print(
+                f"No valid path from {start_cell.coordinate} "
+                f"to {destination.coordinate}."
+            )
+            return
+        
+        print(f"Car destination selected: {destination.coordinate}")
+        print(f"Starting position selected: {start_cell.coordinate}")
+
+        # Create the car
+        car = Car(
+            self,
+            cell=start_cell,
+            unique_id=f"{1000 + self.cars_created}"
+        )
+
+        car.destination = destination
+        car.path = path.copy()
+
+        self.cars_created += 1
+        self.destination_counts[destination] += 1
+
+        print(
+            f"Car {car.unique_id} created | "
+            f"Start: {start_cell.coordinate} | "
+            f"Destination: {destination.coordinate} | "
+            f"Path length: {len(car.path)}"
+        )
+        print("\n--- DESTINATION ASSIGNMENT COUNTS ---")
+        for dest, total in self.destination_counts.items():
+            print(f"Destination {dest.coordinate}: {total} cars")
+        print("-------------------------------------")
 
 
     def step(self):
         """Advance the model by one step."""
+
+        # Move all existing agents
         self.agents.shuffle_do("step")
+
+        print("\n--- ACTIVE CARS ---")
+        for agent in self.agents:
+            if isinstance(agent, Car):
+                print(
+                    f"Car {agent.unique_id} | "
+                    f"Position: {agent.cell.coordinate} | "
+                    f"Destination: {agent.destination.coordinate} | "
+                    f"Remaining path: {len(agent.path)}"
+                )
+        print("-------------------")
+
+        # Update the step counter
+        self.current_step += 1
+
+        print(
+            f"\nCurrent step: {self.current_step} | "
+            f"Cars created: {self.cars_created}/{self.total_cars}"
+        )
+
+        # Generate a new car every 10 steps
+        if self.current_step % self.spawn_interval == 0:
+            self.create_car()
+
+        total_cars = sum(
+            isinstance(agent, Car)
+            for agent in self.agents
+        )
+
+        print(f"Total cars currently in model: {total_cars}")

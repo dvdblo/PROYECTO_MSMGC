@@ -32,21 +32,68 @@ class Car(CellAgent):
         """
         Moves the car to the next cell in its path.
         """
+        from .pathfinding import astar
 
         # Check if the car has already reached its destination
-        if self.reached_destination or not self.path:
+        if self.reached_destination:
+            return
+        
+        if not self.path:
+            print(
+                f"Car {self.unique_id} has no path | "
+                f"Position: {self.cell.coordinate} | "
+                f"Destination: {self.destination.coordinate}"
+            )
             return
 
         next_cell = self.path[0]
 
         # Check if another car occupies the next cell
-        if any(
-            isinstance(agent, Car)
-            for agent in next_cell.agents
-        ):
-            return
+        blocking_car = next(
+            (
+                agent for agent in next_cell.agents
+                if isinstance(agent, Car) and agent != self
+            ),
+            None
+        )
 
-        # Check if the next cell contains a red traffic light
+        if blocking_car is not None:
+            print(
+                f"Car {self.unique_id} blocked by Car "
+                f"{blocking_car.unique_id} at {next_cell.coordinate}"
+            )
+            # Get all cells currently occupied by other cars
+            blocked_cells = {
+                agent.cell
+                for agent in self.model.agents
+                if isinstance(agent, Car) and agent != self
+            }
+
+            # Recalculate the path avoiding occupied cells
+            new_path = astar(
+                self.model,
+                self.cell,
+                self.destination,
+                blocked_cells
+            )
+
+            if new_path is None:
+                print(
+                    f"Car {self.unique_id}: No alternative route available. "
+                    "Waiting..."
+                )
+                return
+
+            self.path = new_path
+
+            if not self.path:
+                return
+
+            next_cell = self.path[0]
+
+            print(f"Car {self.unique_id}: Alternative route calculated.")
+
+        # Check if the next cell has a red traffic light
         traffic_light = next(
             (
                 agent for agent in next_cell.agents
@@ -56,6 +103,10 @@ class Car(CellAgent):
         )
 
         if traffic_light is not None and not traffic_light.state:
+            print(
+                f"Car {self.unique_id} waiting at red light "
+                f"at {next_cell.coordinate}"
+            )
             return
 
         # Move the car to the next cell
@@ -63,9 +114,19 @@ class Car(CellAgent):
         self.path.pop(0)
         self.steps_taken += 1
 
-        # Check if the destination has been reached
+        print(
+            f"Car {self.unique_id} moved to {self.cell.coordinate} | "
+            f"Steps: {self.steps_taken}"
+        )
+
+        # Check if the car reached its destination
         if self.cell == self.destination:
+            print(f"Car {self.unique_id} reached its destination!")
+
             self.reached_destination = True
+
+            # Remove the car from the model
+            self.remove()
 
     def step(self):
         """

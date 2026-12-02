@@ -28,72 +28,141 @@ def get_agent(cell, agent_type):
         None
     )
 
+def has_perpendicular_road(model, cell):
+    """
+    Checks whether a road has a perpendicular road nearby.
+    This helps identify intersections where lane changes are allowed.
+    """
+    current_road = get_agent(cell, Road)
 
-def get_neighbors(model, cell):
+    if current_road is None:
+        return False
+
+    current_dx, current_dy = DIRECTIONS[current_road.direction]
+    x, y = cell.coordinate
+
+    for dx, dy in DIRECTIONS.values():
+        next_position = (x + dx, y + dy)
+
+        if not (0 <= next_position[0] < model.width and 0 <= next_position[1] < model.height):
+            continue
+
+        next_cell = model.grid[next_position]
+        next_road = get_agent(next_cell, Road)
+
+        if next_road is not None:
+            next_dx, next_dy = DIRECTIONS[next_road.direction]
+
+            # Check whether the roads have perpendicular directions
+            if current_dx * next_dx + current_dy * next_dy == 0:
+                return True
+
+    return False
+
+
+def get_neighbors(model, cell, blocked_cells=None):
     neighbors = []
+    blocked_cells = blocked_cells or set()
     x, y = cell.coordinate
 
     current_road = get_agent(cell, Road)
     current_light = get_agent(cell, Traffic_Light)
 
-    # If current cell is a road, follow its arrow to the next cell.
+    # Connections from a road
     if current_road is not None:
 
-        dx, dy = DIRECTIONS[current_road.direction]
-        next_position = (x + dx, y + dy)
+        current_dx, current_dy = DIRECTIONS[current_road.direction]
 
-        if (0 <= next_position[0] < model.width and
-                0 <= next_position[1] < model.height):
+        for dx, dy in DIRECTIONS.values():
+            next_position = (x + dx, y + dy)
+
+            if not (0 <= next_position[0] < model.width and 0 <= next_position[1] < model.height):
+                continue
 
             next_cell = model.grid[next_position]
 
-            if (
-                get_agent(next_cell, Road) is not None or
-                get_agent(next_cell, Traffic_Light) is not None or
-                get_agent(next_cell, Destination) is not None
-            ):
+            if next_cell in blocked_cells:
+                continue
+
+            next_road = get_agent(next_cell, Road)
+            next_light = get_agent(next_cell, Traffic_Light)
+            next_destination = get_agent(next_cell, Destination)
+
+            if next_road is not None:
+                next_dx, next_dy = DIRECTIONS[next_road.direction]
+
+                # Compare the movement with the current and next roads
+                movement_dot = dx * current_dx + dy * current_dy
+                next_dot = dx * next_dx + dy * next_dy
+
+                # Continue in the current direction
+                straight = (
+                    (dx, dy) == (current_dx, current_dy)
+                    and next_dot >= 0
+                )
+
+                # Turn into a perpendicular road
+                turn = (
+                    movement_dot == 0
+                    and (next_dx, next_dy) == (dx, dy)
+                )
+
+                # Change lanes near an intersection
+                lane_change = (
+                    movement_dot == 0
+                    and (next_dx, next_dy) == (current_dx, current_dy)
+                    and (
+                        has_perpendicular_road(model, cell)
+                        or has_perpendicular_road(model, next_cell)
+                    )
+                )
+
+                if straight or turn or lane_change:
+                    neighbors.append(next_cell)
+
+            # Enter a traffic light by continuing forward
+            elif next_light is not None:
+                if (dx, dy) == (current_dx, current_dy):
+                    neighbors.append(next_cell)
+
+            # Allow access to an adjacent destination
+            elif next_destination is not None:
                 neighbors.append(next_cell)
 
-        # Allow cars to enter an adjacent destination.
+    # Connections from a traffic light
+    elif current_light is not None:
+
         for dx, dy in DIRECTIONS.values():
 
             next_position = (x + dx, y + dy)
 
-            if (0 <= next_position[0] < model.width and
-                    0 <= next_position[1] < model.height):
-
-                next_cell = model.grid[next_position]
-
-                if get_agent(next_cell, Destination) is not None:
-                    if next_cell not in neighbors:
-                        neighbors.append(next_cell)
-
-    # If current cell is a traffic light, find adjacent road whose arrow points away.
-    elif current_light is not None:
-
-        for direction, (dx, dy) in DIRECTIONS.items():
-
-            next_position = (x + dx, y + dy)
-
-            if (not (0 <= next_position[0] < model.width and
-                     0 <= next_position[1] < model.height)):
+            if not (0 <= next_position[0] < model.width and 0 <= next_position[1] < model.height):
                 continue
 
             next_cell = model.grid[next_position]
+
+            if next_cell in blocked_cells:
+                continue
+
             next_road = get_agent(next_cell, Road)
+            next_destination = get_agent(next_cell, Destination)
 
             if next_road is not None:
+                next_dx, next_dy = DIRECTIONS[next_road.direction]
 
-                if next_road.direction == direction:
+                # Do not enter a road against its traffic direction
+                direction_dot = dx * next_dx + dy * next_dy
+
+                if direction_dot >= 0:
                     neighbors.append(next_cell)
 
-            elif get_agent(next_cell, Destination) is not None:
+            elif next_destination is not None:
                 neighbors.append(next_cell)
 
     return neighbors
 
 
-def astar(model, start, goal):
+def astar(model, start, goal, blocked_cells=None):
     """
     Finds the shortest valid path using A*.
     Returns a list of cells from start to goal.
@@ -126,7 +195,7 @@ def astar(model, start, goal):
             path.reverse()
             return path
 
-        for neighbor in get_neighbors(model, current):
+        for neighbor in get_neighbors(model, current, blocked_cells):
             tentative_g = g_score[current] + 1
 
             if tentative_g < g_score.get(neighbor, float("inf")):

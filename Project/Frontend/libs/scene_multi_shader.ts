@@ -85,6 +85,13 @@ export abstract class Scene {
         return copy;
     }
 
+    /*
+     * Removes an object from the scene.
+     */
+    removeObject(name: string): boolean {
+        return this.objects.delete(name);
+    }
+
     protected getObject(name: string): Object3DProgram {
         const object = this.objects.get(name);
         if (!object) {

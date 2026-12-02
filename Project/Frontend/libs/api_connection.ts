@@ -70,8 +70,19 @@ export async function getAgents(
         if (response.ok) {
             let result = await response.json();
 
-            if (agents.length == 0) {
-                for (const agent of result.positions) {
+            // Store the IDs of all agents currently in the backend
+            const activeAgentIds = new Set(
+                result.positions.map((agent: any) => agent.id)
+            );
+            console.log("Agents received:", result.positions.length);
+            // Create or update agents
+            for (const agent of result.positions) {
+                const current_agent = agents.find(
+                    (object3d) => object3d.id == agent.id
+                );
+
+                if (current_agent == undefined) {
+                    // Create a new 3D object
                     const newAgent = scene.duplicateObject(
                         name + agent.id,
                         name,
@@ -79,27 +90,40 @@ export async function getAgents(
                     );
 
                     newAgent.id = agent.id;
-                    newAgent.setPosition(agent.x, agent.y, agent.z);
-                    newAgent['oldPosArray'] = newAgent.posArray;
-                    agents.push(newAgent);
-                }
-
-            } else {
-                for (const agent of result.positions) {
-                    const current_agent = agents.find(
-                        (object3d) => object3d.id == agent.id
+                    newAgent.setPosition(
+                        agent.x,
+                        agent.y,
+                        agent.z
                     );
 
-                    if (current_agent != undefined) {
-                        current_agent.oldPosArray = current_agent.posArray;
-                        current_agent.setPosition(
-                            agent.x,
-                            agent.y,
-                            agent.z
-                        );
-                    }
+                    newAgent['oldPosArray'] = newAgent.posArray;
+                    agents.push(newAgent);
+                    console.log("Created car:", agent.id);
+                } else {
+
+                    // Update the position of an existing agent
+                    current_agent.oldPosArray = current_agent.posArray;
+                    current_agent.setPosition(
+                        agent.x,
+                        agent.y,
+                        agent.z
+                    );
                 }
             }
+            // Remove agents that no longer exist in the backend
+            for (let i = agents.length - 1; i >= 0; i--) {
+                const current_agent = agents[i];
+                if (!activeAgentIds.has(String(current_agent.id))) {
+                    console.log("Removing car:", current_agent.id);
+
+                    // Remove the object from the WebGL scene
+                    scene.removeObject(name + current_agent.id);
+
+                    // Remove the object from the frontend array
+                    agents.splice(i, 1);
+                }
+            }
+            console.log("Total agents in frontend:", agents.length);
         }
 
     } catch (error) {
