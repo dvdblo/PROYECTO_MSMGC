@@ -20,7 +20,7 @@ export const obstacles: Object3DProgram[] = [];
 
 // Define the data object to send to the server
 const initData = {
-    NAgents: 1
+    NAgents: 20
 };
 
 // Define the colors for each type of object

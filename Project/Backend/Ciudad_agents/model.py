@@ -268,6 +268,7 @@ class CityModel(Model):
         # Identify road cells that can reach at least one destination
         valid_start_cells = []
 
+        # Check all road cells and identify their reachable destinations
         for start_cell in road_cells:
 
             reachable_destinations = []
@@ -287,54 +288,113 @@ class CityModel(Model):
                 valid_start_cells.append(
                     (start_cell, reachable_destinations)
                 )
+        
+        # Create a list of possible starting cells for each destination
+        destination_start_options = {
+            destination: []
+            for destination in destination_cells
+        }
 
-        print("\n--- A* CONNECTIVITY DEBUG ---")
-        print("Total road cells:", len(road_cells))
-        print("Total destinations:", len(destination_cells))
-        print("Valid starting cells:", len(valid_start_cells))
-        print("-----------------------------\n")
+        # Identify which starting cells can reach each destination
+        for start_cell, reachable_destinations in valid_start_cells:
+
+            for destination, path in reachable_destinations:
+
+                destination_start_options[destination].append(
+                    (start_cell, path)
+                )
+
+        # Display the number of available starting cells per destination
+        print("\n--- AVAILABLE STARTING CELLS PER DESTINATION ---")
+
+        for destination, options in destination_start_options.items():
+            print(
+                f"Destination {destination.coordinate}: "
+                f"{len(options)} available starting cells"
+            )
+
+        # Remove destinations that cannot be reached from any road
+        destination_start_options = {
+            destination: options
+            for destination, options in destination_start_options.items()
+            if options
+        }
 
         # Check if there are enough valid starting cells
         if N > len(valid_start_cells):
             raise ValueError(
-                f"Only {len(valid_start_cells)} road cells can reach "
-                f"a destination, but {N} cars were requested."
+                f"Only {len(valid_start_cells)} valid starting cells "
+                f"are available, but {N} cars were requested."
             )
 
-        # Shuffle valid starting cells
-        self.random.shuffle(valid_start_cells)
-
-        # Create all the moving agents
-        # Contador de automoviles asignados a cada destino
+        # Initialize the counter for each reachable destination
         destination_counts = {
-            destination: 0 for destination in destination_cells
+            destination: 0
+            for destination in destination_start_options
         }
 
+        # Keep track of starting cells already occupied by cars
+        used_start_cells = set()
+
+        # Create all the moving agents
         for i in range(N):
-            start_cell, reachable_destinations = valid_start_cells[i]
 
-            car = Car(self, cell=start_cell, unique_id=f"{1000+i}")
+            # Get destinations that still have available starting cells
+            available_destinations = {}
 
-            # Buscar los destinos con menos automoviles asignados
+            for destination, options in destination_start_options.items():
+
+                available_starts = [
+                    (start_cell, path)
+                    for start_cell, path in options
+                    if start_cell not in used_start_cells
+                ]
+
+                if available_starts:
+                    available_destinations[destination] = available_starts
+
+            # Check if there are available destinations
+            if not available_destinations:
+                raise ValueError(
+                    "There are no more available starting cells."
+                )
+
+            # Find the minimum number of cars assigned to a destination
             min_cars = min(
                 destination_counts[destination]
-                for destination, path in reachable_destinations
+                for destination in available_destinations
             )
 
-            # Obtener los destinos que tienen la menor cantidad de automoviles
-            available_destinations = [
-                (destination, path)
-                for destination, path in reachable_destinations
+            # Get destinations with the minimum number of assigned cars
+            least_assigned_destinations = [
+                destination
+                for destination in available_destinations
                 if destination_counts[destination] == min_cars
             ]
 
-            # Seleccionar aleatoriamente entre los destinos disponibles
-            destination, path = self.random.choice(available_destinations)
+            # Randomly select one of the least assigned destinations
+            destination = self.random.choice(least_assigned_destinations)
 
+            # Randomly select an available starting cell for that destination
+            start_cell, path = self.random.choice(
+                available_destinations[destination]
+            )
+
+            # Create the car
+            car = Car(
+                self,
+                cell=start_cell,
+                unique_id=f"{1000+i}"
+            )
+
+            # Assign the destination and its A* path
             car.destination = destination
             car.path = path
 
-            # Actualizar el contador del destino seleccionado
+            # Mark the starting cell as occupied
+            used_start_cells.add(start_cell)
+
+            # Update the destination counter
             destination_counts[destination] += 1
 
             print(
@@ -344,7 +404,19 @@ class CityModel(Model):
                 f"Path length: {len(path)}"
             )
 
+        # Display the final destination distribution
+        print("\n--- DESTINATION DISTRIBUTION ---")
+
+        for destination, total in destination_counts.items():
+            print(
+                f"Destination {destination.coordinate}: "
+                f"{total} cars"
+            )
+
+        print("--------------------------------\n")
+
         self.running = True
+
 
     def step(self):
         """Advance the model by one step."""
