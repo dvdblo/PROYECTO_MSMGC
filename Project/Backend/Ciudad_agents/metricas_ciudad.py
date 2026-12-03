@@ -194,3 +194,42 @@ def export_metrics(model, map_file, output_dir="results"):
     print(f"Metrics exported to: {output.resolve()}")
     print(f"Total visits: {total_visits}")
     print(f"Total transitions: {total_transitions}")
+
+
+import requests
+import json
+
+def send_competition_metrics(current_cars, total_arrived, total_spawned):
+
+    url = "http://localhost:5000/api/"
+    endpoint = "validate_attempt"
+
+    data = {
+        "year": 2024,
+        "classroom": 301,
+        "name": "Equipo 1",
+        "current_cars": current_cars,
+        "total_arrived": total_arrived,
+        "total_spawned": total_spawned
+    }
+
+    headers = {
+        "Content-Type": "application/json"
+    }
+
+    try:
+        response = requests.post(
+            url + endpoint,
+            data=json.dumps(data),
+            headers=headers,
+            timeout=5
+        )
+
+        print(
+            "Request " + "successful" if response.status_code == 200 else "failed",
+            "Status code:", response.status_code
+        )
+        print("Response:", response.json())
+
+    except requests.RequestException as error:
+        print("Error sending metrics:", error)

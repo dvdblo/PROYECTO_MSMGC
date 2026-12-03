@@ -2,7 +2,7 @@ from pathlib import Path
 from mesa import Model
 from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import Car, Traffic_Light, Destination, Obstacle, Road
-from .metricas_ciudad import initialize_metrics, record_visit, export_metrics
+from .metricas_ciudad import initialize_metrics, record_visit, export_metrics, send_competition_metrics
 import json
 
 class RandomModel(Model):
@@ -417,7 +417,9 @@ class CityModel(Model):
         self.total_cars = N
         self.cars_created = 0
         self.current_step = 0
-        self.spawn_interval = 5
+        self.spawn_interval = 1
+        self.total_arrived = 0
+        self.competition_interval = 10
 
         print(f"Total cars to generate: {self.total_cars}")
         print(f"Car generation interval: every {self.spawn_interval} steps")
@@ -564,6 +566,18 @@ class CityModel(Model):
 
         # Update the step counter
         self.current_step += 1
+
+        # Send Competition metrics
+        if self.current_step % self.competition_interval == 0:
+            active_cars = [
+                agent for agent in self.agents
+                if isinstance(agent, Car)
+            ]
+            send_competition_metrics(
+                len(active_cars),
+                self.total_arrived,
+                self.cars_created
+            )
 
         print(
             f"\nCurrent step: {self.current_step} | "
