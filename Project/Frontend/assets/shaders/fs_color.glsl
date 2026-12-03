@@ -17,7 +17,7 @@ uniform float u_shininess;
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 
-#define MAX_LIGHTS 200
+#define MAX_LIGHTS 64
 
 in vec3 v_worldPos;
 
@@ -29,7 +29,7 @@ uniform float u_useSignal;
 uniform int u_numLights;
 uniform vec3 u_lightPos[MAX_LIGHTS];
 uniform vec3 u_lightColor[MAX_LIGHTS];
-uniform float u_lightRadius;
+uniform float u_lightRadius[MAX_LIGHTS];
 
 out vec4 outColor;
 
@@ -82,9 +82,9 @@ void main() {
 
         vec3 toLight = u_lightPos[i] - v_worldPos;
         float dist = length(toLight);
-        if (dist > u_lightRadius) continue;
+        if (dist > u_lightRadius[i]) continue;
 
-        float falloff = 1.0 - dist / u_lightRadius;
+        float falloff = 1.0 - dist / u_lightRadius[i];
         float att = falloff * falloff;
         float d = max(dot(normal, normalize(toLight)), 0.0);
 

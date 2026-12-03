@@ -175,10 +175,11 @@ class APIConnectionScene extends Scene {
             z: 50,
         },
         updateDelay: 1000,
-        lightRadius: 15.0,
+        lightRadius: 15.0,       // windows and other lights in the models
         lightIntensity: 0.04,     // windows and other lights in the models
-        signalIntensity: 0.4,    // traffic light eyes
-        signalAnimMs: 600,       // duration of the rise / sink animation
+        signalRadius: 3.0,      // traffic light eyes
+        signalIntensity: 5.0,    // traffic light eyes
+        signalAnimMs: 800,       // duration of the rise / sink animation
     };
 
     // Duration of the animation in milliseconds
@@ -679,9 +680,9 @@ class APIConnectionScene extends Scene {
         gl.enable(gl.CULL_FACE);
     }
 
-    collectLights(max = 200): Record<string, unknown> {
+    collectLights(max = 64): Record<string, unknown> {
         const cam = this.camera.posArray;
-        const found: { pos: number[]; color: number[]; d2: number }[] = [];
+        const found: { pos: number[]; color: number[]; radius: number; d2: number }[] = [];
 
         for (const object of [...obstacles, ...agents]) {
             const modelName = (object as any).modelName;
@@ -703,7 +704,9 @@ class APIConnectionScene extends Scene {
                 const fade = isSignal ? easeInOut(signalProgress(object)) : 1;
                 const k = (isSignal ? this.settings.signalIntensity : this.settings.lightIntensity) * fade;
                 const color = base.map(c => c * k);
-                found.push({ pos: [wx, wy, wz], color, d2 });
+                const radius = isSignal ? this.settings.signalRadius : this.settings.lightRadius;
+                found.push({ pos: [wx, wy, wz], color, radius, d2 });
+                found.push({ pos: [wx, wy, wz], color, radius, d2 });
             }
         }
 
@@ -712,15 +715,17 @@ class APIConnectionScene extends Scene {
 
         const pos = new Float32Array(max * 3);
         const col = new Float32Array(max * 3);
+        const rad = new Float32Array(max);
         sel.forEach((l, i) => {
             pos.set(l.pos, i * 3);
             col.set(l.color.slice(0, 3), i * 3);
+            rad[i] = l.radius;
         });
         return {
             u_numLights: sel.length,
             u_lightPos: pos,
             u_lightColor: col,
-            u_lightRadius: this.settings.lightRadius,
+            u_lightRadius: rad,
         };
     }
 
@@ -961,7 +966,7 @@ class APIConnectionScene extends Scene {
         this.drawSkybox(viewProjectionMatrix); 
         this.updateOrientations(deltaTime);  
         this.updateSignalAnimations(deltaTime); 
-        this.frameLightUniforms = this.collectLights(200);
+        this.frameLightUniforms = this.collectLights(64);
 
         this.renderObstacles(viewProjectionMatrix, deltaTime);
         this.renderAgents(viewProjectionMatrix, deltaTime);
@@ -1041,6 +1046,7 @@ class APIConnectionScene extends Scene {
         const gui = new GUI();
 
         gui.add(this.settings, 'lightRadius', 0.5, 15).name('Light radius');
+        gui.add(this.settings, 'signalRadius', 0.5, 15).name('Traffic light radius');
         gui.add(this.settings, 'lightIntensity', 0, 3).name('Light intensity');
         gui.add(this.settings, 'signalIntensity', 0, 5).name('Traffic light intensity');
 
