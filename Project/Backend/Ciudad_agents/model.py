@@ -417,7 +417,7 @@ class CityModel(Model):
         self.total_cars = N
         self.cars_created = 0
         self.current_step = 0
-        self.spawn_interval = 1
+        self.spawn_interval = 5
 
         print(f"Total cars to generate: {self.total_cars}")
         print(f"Car generation interval: every {self.spawn_interval} steps")

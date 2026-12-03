@@ -21,7 +21,7 @@ export const obstacles: Object3DProgram[] = [];
 
 // Define the data object to send to the server
 const initData = {
-    NAgents: 10
+    NAgents: 1000
 };
 
 // Define the colors for each type of object
@@ -97,7 +97,7 @@ export async function getAgents(
 
             // Store the IDs of all agents currently in the backend
             const activeAgentIds = new Set(
-                result.positions.map((agent: any) => agent.id)
+                result.positions.map((agent: any) => String(agent.id))
             );
             console.log("Agents received:", result.positions.length);
             // Create or update agents

@@ -127,6 +127,19 @@ function signalState(object: Object3DProgram): TrafficState {
     return (object as any).state ? 'green' : 'red';
 }
 
+// How far (world units) the monster sinks under the floor when hidden
+const SIGNAL_SINK = 0.5;
+
+// Progress of the rise/sink animation: 0 = hidden, 1 = fully out
+function signalProgress(object: Object3DProgram): number {
+    return (object as any).signalAnim ?? 1;
+}
+
+// Smooth start and end
+function easeInOut(t: number): number {
+    return t * t * (3 - 2 * t);
+}
+
 // Yaw offset (radians) so each model's "front" points where we expect.
 // Adjust after testing: Math.PI / 2, Math.PI, -Math.PI / 2
 const MODEL_YAW_OFFSET: Record<string, number> = {
@@ -162,9 +175,10 @@ class APIConnectionScene extends Scene {
             z: 50,
         },
         updateDelay: 1000,
-        lightRadius: 3.0,
-        lightIntensity: 1.0,     // windows and other lights in the models
-        signalIntensity: 1.0,    // traffic light eyes
+        lightRadius: 15.0,
+        lightIntensity: 0.04,     // windows and other lights in the models
+        signalIntensity: 0.4,    // traffic light eyes
+        signalAnimMs: 600,       // duration of the rise / sink animation
     };
 
     // Duration of the animation in milliseconds
@@ -192,13 +206,13 @@ class APIConnectionScene extends Scene {
         this.camera = new Camera3D(
             0,
             10,
-            4,
-            0.8,
+            3,
+            1,
             [0, 0, 10],
             [0, 0, 0]
         );
 
-        this.camera.panOffset = [0, 0, 0];
+        this.camera.panOffset = [10, 10, 0];
         this.camera.setupControls();
 
         // -----------------------------------
@@ -209,6 +223,8 @@ class APIConnectionScene extends Scene {
         loader.loadMtl(trineoMtl);
 
         const objArrays: ObjArrays = loader.loadObj(trineo);
+        this.modelFits["sleigh"] = calculateModelFit(objArrays);
+        this.modelLights["sleigh"] = loader.lightPoints;
 
         this.object = this.addObject(
             "sleigh",
@@ -531,13 +547,23 @@ class APIConnectionScene extends Scene {
             centerZ = modelFit.centerZ;
         }
 
-        const adjustedScale: Vec3 = V3.create(v3_sca[0] * scale, v3_sca[1] * scale, v3_sca[2] * scale);
+        // Traffic light monsters sink and shrink when hidden
+        let lift = 0;
+        let grow = 1;
+        if (modelName === 'monster') {
+            const e = easeInOut(signalProgress(object));
+            grow = e;
+            lift = -SIGNAL_SINK * (1 - e);
+        }
+
+        const adjustedScale: Vec3 = V3.create(v3_sca[0] * scale * grow, v3_sca[1] * scale * grow, v3_sca[2] * scale * grow);
+        const traMat: Mat4 = M4.translation(V3.create(v3_tra[0], v3_tra[1] + lift, v3_tra[2]));
+
         const scaMat: Mat4 = M4.scale(adjustedScale);
         const centerMat: Mat4 = M4.translation(V3.create(-centerX, 0, -centerZ));
         const rotXMat: Mat4 = M4.rotationX(object.transforms.rr.x);
         const rotYMat: Mat4 = M4.rotationY(object.transforms.rr.y);
         const rotZMat: Mat4 = M4.rotationZ(object.transforms.rr.z);
-        const traMat: Mat4 = M4.translation(v3_tra);
 
         let transforms: Mat4 = M4.multiply(scaMat, centerMat);
         transforms = M4.multiply(rotXMat, transforms);
@@ -553,6 +579,9 @@ class APIConnectionScene extends Scene {
     ): void {
 
         const modelName = (object as any).modelName || "cube";
+
+        // Fully hidden monsters are not drawn
+        if (modelName === 'monster' && signalProgress(object) < 0.02) return;
 
         //Código que antes estaba en este metodo
         const transforms: Mat4 = this.getModelMatrix(object, modelName); 
@@ -661,6 +690,8 @@ class APIConnectionScene extends Scene {
 
             const m = this.getModelMatrix(object, modelName);
             for (const p of points) {
+                if (modelName === 'monster' && signalProgress(object) < 0.02) continue; //To ignore the traffic lights if monster is hidden
+
                 // Transform the point by the matrix (column-major: translation in m[12..14])
                 const [x, y, z] = p.position;
                 const wx = m[0] * x + m[4] * y + m[8]  * z + m[12];
@@ -669,7 +700,8 @@ class APIConnectionScene extends Scene {
                 const d2 = (wx - cam[0]) ** 2 + (wy - cam[1]) ** 2 + (wz - cam[2]) ** 2;
                 const isSignal = modelName === 'monster';
                 const base = isSignal ? SIGNAL_LIGHT[signalState(object)] : p.color;
-                const k = isSignal ? this.settings.signalIntensity : this.settings.lightIntensity;
+                const fade = isSignal ? easeInOut(signalProgress(object)) : 1;
+                const k = (isSignal ? this.settings.signalIntensity : this.settings.lightIntensity) * fade;
                 const color = base.map(c => c * k);
                 found.push({ pos: [wx, wy, wz], color, d2 });
             }
@@ -853,13 +885,18 @@ class APIConnectionScene extends Scene {
             this.orientedCount = obstacles.length;
         }
 
-        // Sleighs: face the direction of their last movement
+        // Sleighs: face the direction of the current step (start -> target)
         for (const car of agents) {
-            const cur = car.posArray;
-            const old = car.oldPosArray;
-            const dx = cur[0] - old[0];
-            const dz = cur[2] - old[2];
-            if (dx * dx + dz * dz < 1e-6) continue;   // stopped: keep the last heading
+            const a = car as any;
+            if (!a.startPos || !a.targetPos) continue;   // not moving: keep the last heading
+
+            let dx = a.targetPos[0] - a.startPos[0];
+            let dz = a.targetPos[2] - a.startPos[2];
+            if (dx * dx + dz * dz < 1e-6) continue;
+
+            // Cars move on a grid: snap to the dominant axis so a step that starts
+            // mid-animation does not produce a slightly tilted heading
+            if (Math.abs(dx) > Math.abs(dz)) dz = 0; else dx = 0;
 
             const target = Math.atan2(dx, dz) + (MODEL_YAW_OFFSET['sleigh'] ?? 0);
 
@@ -867,6 +904,28 @@ class APIConnectionScene extends Scene {
             let diff = target - car.transforms.rr.y;
             diff = Math.atan2(Math.sin(diff), Math.cos(diff));
             car.transforms.rr.y += diff * Math.min(1, deltaTime / 150);
+        }
+    }
+
+    // Move each monster's animation progress toward its target:
+    // green = out (1), red = hidden (0)
+    updateSignalAnimations(deltaTime: number): void {
+        const step = deltaTime / Math.max(1, this.settings.signalAnimMs);
+
+        for (const o of obstacles) {
+            if ((o as any).modelName !== 'monster') continue;
+
+            const a = o as any;
+            const target = a.state ? 0 : 1;
+
+            // First time we see it: start directly in its current state
+            if (a.signalAnim === undefined) {
+                a.signalAnim = target;
+                continue;
+            }
+
+            if (a.signalAnim < target) a.signalAnim = Math.min(target, a.signalAnim + step);
+            else if (a.signalAnim > target) a.signalAnim = Math.max(target, a.signalAnim - step);
         }
     }
 
@@ -901,6 +960,7 @@ class APIConnectionScene extends Scene {
 
         this.drawSkybox(viewProjectionMatrix); 
         this.updateOrientations(deltaTime);  
+        this.updateSignalAnimations(deltaTime); 
         this.frameLightUniforms = this.collectLights(200);
 
         this.renderObstacles(viewProjectionMatrix, deltaTime);
@@ -986,6 +1046,8 @@ class APIConnectionScene extends Scene {
 
         const animFolder = gui.addFolder('Animation:');
 
+        animFolder.add(this.settings, 'signalAnimMs', 100, 2000).name('Traffic light anim (ms)');
+        
         animFolder.add(
             this.settings,
             'updateDelay',
