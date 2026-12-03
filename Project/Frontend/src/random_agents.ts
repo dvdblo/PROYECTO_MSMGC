@@ -40,8 +40,8 @@ import cabaña_nevada from './../assets/models/snowy-cabin-obj/snowy-cabin-obj-l
 import cabaña_nevadaMtl from './../assets/models/snowy-cabin-obj/snowy-cabin-obj-low.mtl?raw';
 import cabaña_nevadaTexture from './../assets/models/snowy-cabin-obj/snowy-cabin_body_basecolor.jpg';
 
-import monstruo from './../assets/models/monstruo-obj/sombra_navidena_luces.obj?raw';
-import monstruoMtl from './../assets/models/monstruo-obj/sombra_navidena_luces.mtl?raw';
+import monstruo from './../assets/models/monstruo-obj/sombra_navidena_luces-low.obj?raw';
+import monstruoMtl from './../assets/models/monstruo-obj/sombra_navidena_luces-low.mtl?raw';
 
 import piso from './../assets/models/textura-piedra/Vol_23_1_Base_Color.png';
 
@@ -59,6 +59,25 @@ import {
 import vsColorGLSL from '../assets/shaders/vs_color.glsl?raw';
 import fsColorGLSL from '../assets/shaders/fs_color.glsl?raw';
 
+//Shaders and images for the ambient
+import vsAmbientGLSL from '../assets/shaders/vs_ambient.glsl?raw';
+import fsAmbientGLSL from '../assets/shaders/fs_ambient.glsl?raw';
+
+import ambPx from './../assets/skybox/02_left.jpg';   // +X (right)
+import ambNx from './../assets/skybox/04_right.jpg';   // -X (left)
+import ambPy from './../assets/skybox/01_up.jpg';   // +Y (up)
+import ambNy from './../assets/skybox/06_down.jpg';   // -Y (down)
+import ambPz from './../assets/skybox/05_front.jpg';   // +Z (front)
+import ambNz from './../assets/skybox/03_back.jpg';   // -Z (back)
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error(`Could not load ${src}`));
+        img.src = src;
+    });
+}
 
 function calculateModelFit(arrays: ObjArrays) {
     const positions = arrays.a_position.data;
@@ -99,8 +118,8 @@ const SIGNAL_LIGHT: Record<TrafficState, number[]> = {
 
 // Color of the eyes themselves (above 1 so they look very bright)
 const SIGNAL_EMISSIVE: Record<TrafficState, number[]> = {
-    red:   [3.0, 0.2, 0.2],
-    green: [0.2, 3.0, 0.4],
+    red:   [1.0, 0.05, 0.05],
+    green: [0.05, 1.0, 0.2],
 };
 
 // The server sends state = true for green and false for red
@@ -118,6 +137,20 @@ const MODEL_YAW_OFFSET: Record<string, number> = {
     sleigh: 0,
 };
 
+// World units between cells (roads are 1x1)
+const CELL = 1;
+
+// If the server's Y axis ends up mirrored in your world Z, change to -1
+const Z_SIGN = 1;
+
+// Direction of each road type, as sent by the server, in world (x, z)
+const DIR_VECTORS: Record<string, [number, number]> = {
+    Right: [1, 0],
+    Left:  [-1, 0],
+    Up:    [0, Z_SIGN],
+    Down:  [0, -Z_SIGN],
+};
+
 class APIConnectionScene extends Scene {
 
     // Variable for the scene settings
@@ -130,7 +163,8 @@ class APIConnectionScene extends Scene {
         },
         updateDelay: 1000,
         lightRadius: 3.0,
-        lightIntensity: 1.0,
+        lightIntensity: 1.0,     // windows and other lights in the models
+        signalIntensity: 1.0,    // traffic light eyes
     };
 
     // Duration of the animation in milliseconds
@@ -145,11 +179,13 @@ class APIConnectionScene extends Scene {
     }> = {};
 
     modelLights: Record<string, LightPoint[]> = {};
+    trafficFloors = new Map<Object3DProgram, Object3DProgram>();
     frameLightUniforms: Record<string, unknown> = {};
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, {
             color: {vs: vsColorGLSL, fs: fsColorGLSL},
+            ambient:   {vs: vsAmbientGLSL,   fs: fsAmbientGLSL},
         });
 
         // Configure the camera
@@ -413,6 +449,31 @@ class APIConnectionScene extends Scene {
         this.addObject("cube", "color", cubeArrays, [1, 1, 1, 1]);
 
         // -----------------------------------
+        // Ambientbox
+        // -----------------------------------
+        const ambientArrays = {
+            a_position: {
+                numComponents: 3,
+                data: [
+                    -1, -1, -1,   1, -1, -1,   1,  1, -1,  -1,  1, -1,
+                    -1, -1,  1,   1, -1,  1,   1,  1,  1,  -1,  1,  1,
+                ],
+            },
+            indices: [
+                0, 1, 2,  0, 2, 3,     // back
+                4, 5, 6,  4, 6, 7,     // front
+                0, 4, 7,  0, 7, 3,     // left
+                1, 5, 6,  1, 6, 2,     // right
+                3, 2, 6,  3, 6, 7,     // top
+                0, 1, 5,  0, 5, 4,     // bottom
+            ],
+        };
+
+        const ambientObject = this.addObject("ambientbox", "ambient", ambientArrays, [1, 1, 1, 1]);
+
+        this.loadSkyboxTexture([ambPx, ambNx, ambPy, ambNy, ambPz, ambNz]);
+
+        // -----------------------------------
         // Load textures
         // -----------------------------------
 
@@ -530,6 +591,65 @@ class APIConnectionScene extends Scene {
         this.drawObject(modelName, uniforms);
     }
 
+    async loadSkyboxTexture(urls: string[]): Promise<void> {
+        const { gl } = this;
+
+        // Wait until all six images are ready, keeping the order of the array
+        const images = await Promise.all(urls.map(loadImage));
+
+        const targets = [
+            gl.TEXTURE_CUBE_MAP_POSITIVE_X,
+            gl.TEXTURE_CUBE_MAP_NEGATIVE_X,
+            gl.TEXTURE_CUBE_MAP_POSITIVE_Y,
+            gl.TEXTURE_CUBE_MAP_NEGATIVE_Y,
+            gl.TEXTURE_CUBE_MAP_POSITIVE_Z,
+            gl.TEXTURE_CUBE_MAP_NEGATIVE_Z,
+        ];
+
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+        images.forEach((img, i) => {
+            gl.texImage2D(targets[i], 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        });
+
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        this.getObject('ambientbox').texture = tex;
+    }
+
+    drawSkybox(viewProjectionMatrix: Mat4): void {
+        const { gl } = this;
+        const amb = this.getObject('ambientbox');
+        if (!amb.texture) return;
+        const cam = this.camera.posArray;
+
+        // The cube follows the camera, so the player can never reach it
+        const model: Mat4 = M4.multiply(
+            M4.translation(V3.create(cam[0], cam[1], cam[2])),
+            M4.scale(V3.create(20, 20, 20))
+        );
+        const wvp: Mat4 = M4.multiply(viewProjectionMatrix, model);
+
+        // The sky is a background: no depth, and we are looking at the inside faces
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.depthMask(false);
+
+        this.drawObject('ambientbox', {
+            u_worldViewProjection: wvp,
+            u_skybox: amb.texture,
+        });
+
+        gl.depthMask(true);
+        gl.enable(gl.DEPTH_TEST);
+        gl.enable(gl.CULL_FACE);
+    }
+
     collectLights(max = 200): Record<string, unknown> {
         const cam = this.camera.posArray;
         const found: { pos: number[]; color: number[]; d2: number }[] = [];
@@ -547,9 +667,10 @@ class APIConnectionScene extends Scene {
                 const wy = m[1] * x + m[5] * y + m[9]  * z + m[13];
                 const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
                 const d2 = (wx - cam[0]) ** 2 + (wy - cam[1]) ** 2 + (wz - cam[2]) ** 2;
-                const color = modelName === 'monster'
-                    ? SIGNAL_LIGHT[signalState(object)]
-                    : p.color;
+                const isSignal = modelName === 'monster';
+                const base = isSignal ? SIGNAL_LIGHT[signalState(object)] : p.color;
+                const k = isSignal ? this.settings.signalIntensity : this.settings.lightIntensity;
+                const color = base.map(c => c * k);
                 found.push({ pos: [wx, wy, wz], color, d2 });
             }
         }
@@ -568,7 +689,6 @@ class APIConnectionScene extends Scene {
             u_lightPos: pos,
             u_lightColor: col,
             u_lightRadius: this.settings.lightRadius,
-            u_lightIntensity: this.settings.lightIntensity,
         };
     }
 
@@ -606,14 +726,128 @@ class APIConnectionScene extends Scene {
         object.transforms.rr.y = yaw + (MODEL_YAW_OFFSET[modelName] ?? 0);
     }
 
+    // Direction (dx, dz) from a traffic light toward the street it controls
+    controlledDirection(
+        light: Object3DProgram,
+        roadAt: Map<string, Object3DProgram>
+    ): [number, number] | undefined {
+        const lx = Math.round(light.transforms.t.x / CELL);
+        const lz = Math.round(light.transforms.t.z / CELL);
+        const sides: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+        // 1) A neighboring road whose direction points into the light
+        for (const [sx, sz] of sides) {
+            const road = roadAt.get(`${lx + sx},${lz + sz}`);
+            if (!road) continue;
+            const d = DIR_VECTORS[(road as any).direction];
+            if (d && d[0] === -sx && d[1] === -sz) return [sx, sz];
+        }
+
+        // 2) Fallback: a neighboring road that is not flowing away from the light
+        let anyRoad: [number, number] | undefined = undefined;
+        for (const [sx, sz] of sides) {
+            const road = roadAt.get(`${lx + sx},${lz + sz}`);
+            if (!road) continue;
+            anyRoad = anyRoad ?? [sx, sz];
+            const d = DIR_VECTORS[(road as any).direction];
+            if (!d || d[0] * sx + d[1] * sz <= 0) return [sx, sz];
+        }
+        return anyRoad;
+    }
+
+    faceControlledStreet(
+        light: Object3DProgram,
+        roadAt: Map<string, Object3DProgram>
+    ): void {
+        const dir = this.controlledDirection(light, roadAt);
+        if (!dir) {
+            this.faceNearestRoad(light, 'monster');   // last resort
+            return;
+        }
+        light.transforms.rr.y = Math.atan2(dir[0], dir[1]) + (MODEL_YAW_OFFSET['monster'] ?? 0);
+    }
+
+    // Create (once) and place a road tile under a traffic light,
+    // pointing in the direction the traffic flows through it
+    ensureTrafficFloor(
+        light: Object3DProgram,
+        roadAt: Map<string, Object3DProgram>
+    ): void {
+        let floor = this.trafficFloors.get(light);
+
+        if (!floor) {
+            floor = this.duplicateObject(
+                `trafficFloor_${(light as any).serverId}`,
+                'road'
+            );
+            (floor as any).modelName = 'road';
+            (floor as any).type = 'road';
+            this.trafficFloors.set(light, floor);
+        }
+
+        // Slightly below the light so its ground shadow does not flicker over it
+        floor.setPosition(
+            light.transforms.t.x,
+            light.transforms.t.y - 0.01,
+            light.transforms.t.z
+        );
+
+        // The light faces the incoming traffic, so the flow is the opposite way
+        const dir = this.controlledDirection(light, roadAt);
+        if (dir) {
+            const fx = -dir[0];
+            const fz = -dir[1];
+            floor.transforms.rr.y = Math.atan2(fx, fz);
+            (floor as any).direction = Object.keys(DIR_VECTORS).find(
+                k => DIR_VECTORS[k][0] === fx && DIR_VECTORS[k][1] === fz
+            );
+        }
+    }
+
+    // Create (once) a road tile under a house, so it does not stand on the void
+    ensureHouseFloor(house: Object3DProgram): void {
+        let floor = this.trafficFloors.get(house);
+
+        if (!floor) {
+            floor = this.duplicateObject(
+                `houseFloor_${(house as any).modelName}_${(house as any).serverId}`,
+                'road'
+            );
+            (floor as any).modelName = 'road';
+            (floor as any).type = 'road';
+            this.trafficFloors.set(house, floor);
+        }
+
+        floor.setPosition(
+            house.transforms.t.x,
+            house.transforms.t.y - 0.01,
+            house.transforms.t.z
+        );
+    }
+
     updateOrientations(deltaTime: number): void {
 
         // Houses and traffic lights: only recompute when the obstacles change
         if (this.orientedCount !== obstacles.length) {
+            // Index the roads by cell, to look up neighbors quickly
+            const roadAt = new Map<string, Object3DProgram>();
+            for (const o of obstacles) {
+                if ((o as any).modelName === 'road') {
+                    roadAt.set(
+                        `${Math.round(o.transforms.t.x / CELL)},${Math.round(o.transforms.t.z / CELL)}`,
+                        o
+                    );
+                }
+            }
+
             for (const o of obstacles) {
                 const m = (o as any).modelName;
-                if (m === 'gingerbread' || m === 'village' || m === 'cabin' || m === 'monster') {
+                if (m === 'monster') {
+                    this.faceControlledStreet(o, roadAt);
+                    this.ensureTrafficFloor(o, roadAt); 
+                } else if (m === 'gingerbread' || m === 'village' || m === 'cabin') {
                     this.faceNearestRoad(o, m);
+                    this.ensureHouseFloor(o);
                 }
             }
             this.orientedCount = obstacles.length;
@@ -665,8 +899,10 @@ class APIConnectionScene extends Scene {
 
         const viewProjectionMatrix = this.camera.setupViewProjection(gl);
 
+        this.drawSkybox(viewProjectionMatrix); 
         this.updateOrientations(deltaTime);  
         this.frameLightUniforms = this.collectLights(200);
+
         this.renderObstacles(viewProjectionMatrix, deltaTime);
         this.renderAgents(viewProjectionMatrix, deltaTime);
 
@@ -689,6 +925,9 @@ class APIConnectionScene extends Scene {
         for (const object of obstacles) {
             this.prepareObject(object, viewProjectionMatrix);
         }
+        for (const floor of this.trafficFloors.values()) {
+            this.prepareObject(floor, viewProjectionMatrix);
+        }
     }
 
 
@@ -710,6 +949,7 @@ class APIConnectionScene extends Scene {
 
         gui.add(this.settings, 'lightRadius', 0.5, 15).name('Light radius');
         gui.add(this.settings, 'lightIntensity', 0, 3).name('Light intensity');
+        gui.add(this.settings, 'signalIntensity', 0, 5).name('Traffic light intensity');
 
         const animFolder = gui.addFolder('Animation:');
 

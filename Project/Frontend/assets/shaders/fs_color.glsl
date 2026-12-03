@@ -30,7 +30,6 @@ uniform int u_numLights;
 uniform vec3 u_lightPos[MAX_LIGHTS];
 uniform vec3 u_lightColor[MAX_LIGHTS];
 uniform float u_lightRadius;
-uniform float u_lightIntensity;
 
 out vec4 outColor;
 
@@ -89,7 +88,7 @@ void main() {
         float att = falloff * falloff;
         float d = max(dot(normal, normalize(toLight)), 0.0);
 
-        pointLights += u_lightColor[i] * d * att * u_lightIntensity * textureColor.rgb;
+        pointLights += u_lightColor[i] * d * att * textureColor.rgb;
     }
 
     // Parts with the yellow material look "turned on" regardless of lighting
@@ -97,5 +96,19 @@ void main() {
 
 
     // TODO 5: Final color
-    outColor = ambientColor + diffuseColor + specularColor + vec4(pointLights + emissive, 0.0);
+    vec3 hdr = (ambientColor + diffuseColor + specularColor).rgb + pointLights + emissive;
+
+    // Exposure: lower it to darken the whole scene
+    hdr *= 1.0;
+
+    // Reinhard: 0 -> 0, 1 -> 0.5, large values -> close to 1 (never exceeds it)
+    vec3 mapped = hdr / (1.0 + hdr);
+
+    outColor = vec4(mapped, 1.0);
+
+    // Traffic light eyes: show only the signal color, ignoring the original material
+    bool signalEye = u_useSignal > 0.5 && v_lightMask > 0.5;
+    if (signalEye) {
+        outColor = vec4(clamp(u_signalColor, 0.0, 1.0), 1.0);
+    }
 }
