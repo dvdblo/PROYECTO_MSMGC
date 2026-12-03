@@ -2,6 +2,7 @@ from pathlib import Path
 from mesa import Model
 from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import Car, Traffic_Light, Destination, Obstacle, Road
+from .metricas_ciudad import initialize_metrics, record_visit, export_metrics
 import json
 
 class RandomModel(Model):
@@ -72,6 +73,12 @@ class CityModel(Model):
         # Get the directory where model.py is located
         BASE_DIR = Path(__file__).resolve().parent.parent
 
+        # Save the path of the map used in the simulation
+        self.map_path = BASE_DIR / "city_files" / "2026_base.txt"
+
+        # Directory where the metrics will be exported
+        self.metrics_output_dir = BASE_DIR / "results"
+
         # Load the map dictionary
         with open(BASE_DIR / "city_files" / "mapDictionary.json", encoding="utf-8") as mapFile:
             dataDictionary = json.load(mapFile)
@@ -122,6 +129,16 @@ class CityModel(Model):
                     elif col == "D":
                         Destination(self, cell)
 
+        # Initialize simulation metrics after loading the complete map
+        initialize_metrics(self)
+
+        print("\n--- METRICS INITIALIZED ---")
+        print("Metric nodes:", len(self.metric_cells))
+        print("Transition matrix size:",
+              len(self.transition_counts), "x",
+              len(self.transition_counts))
+        print("---------------------------\n")
+
         # Identify cells that contain roads and have available capacity
         road_cells = []
 
@@ -139,10 +156,6 @@ class CityModel(Model):
 
         if not destination_cells:
             raise ValueError("There are no destinations in the city map.")
-
-        # Check if there are enough road cells for all cars
-        if N > len(road_cells):
-            raise ValueError("There are not enough road cells for all cars.")
 
         print("\n--- CITY MODEL DEBUG ---")
         print("Road cells:", len(road_cells))
@@ -184,7 +197,6 @@ class CityModel(Model):
         print("\n--- FIRST 10 ROAD CONNECTIONS ---")
 
         for cell in road_cells[:10]:
-
             road = get_agent(cell, Road)
             neighbors = get_neighbors(self, cell)
 
@@ -218,8 +230,7 @@ class CityModel(Model):
                 nx = x + dx
                 ny = y + dy
 
-                if (0 <= nx < self.width and
-                        0 <= ny < self.height):
+                if (0 <= nx < self.width and 0 <= ny < self.height):
 
                     adjacent_cell = self.grid[(nx, ny)]
 
@@ -250,11 +261,9 @@ class CityModel(Model):
         print("----------------------------------------\n")
 
         for destination in destination_cells:
-
             incoming_roads = []
 
             for cell in road_cells:
-
                 if destination in get_neighbors(self, cell):
                     incoming_roads.append(cell.coordinate)
 
@@ -265,16 +274,38 @@ class CityModel(Model):
 
         print("-----------------------------\n")
 
+        # Check whether destinations can be reached from any road
+        print("\n--- ASTAR VALIDATION DEBUG ---")
+
+        reachable_count = 0
+        unreachable_destinations = []
+        for destination in destination_cells:
+            reachable_roads = []
+            for cell in road_cells:
+                path = astar(self, cell, destination)
+                if path is not None and len(path) > 0:
+                    reachable_roads.append(cell.coordinate)
+            if reachable_roads:
+                reachable_count += 1
+            else:
+                unreachable_destinations.append(destination.coordinate)
+            print(
+                "Destination:", destination.coordinate,
+                "| Reachable roads:", len(reachable_roads)
+            )
+        print("\nDestinations reachable:", reachable_count)
+        print("Destinations unreachable:", unreachable_destinations)
+        print("--------------------------------\n")
+
         # Identify road cells that can reach at least one destination
         valid_start_cells = []
 
+        # Check all road cells and identify their reachable destinations
         for start_cell in road_cells:
-
             reachable_destinations = []
 
             # Check all available destinations
             for destination in destination_cells:
-
                 path = astar(self, start_cell, destination)
 
                 if path is not None and len(path) > 0:
@@ -287,65 +318,282 @@ class CityModel(Model):
                 valid_start_cells.append(
                     (start_cell, reachable_destinations)
                 )
+        
+        # Identify the four corners of the map
+        corner_coordinates = [
+            (0, 0),
+            (self.width - 1, 0),
+            (0, self.height - 1),
+            (self.width - 1, self.height - 1)
+        ]
 
-        print("\n--- A* CONNECTIVITY DEBUG ---")
-        print("Total road cells:", len(road_cells))
-        print("Total destinations:", len(destination_cells))
-        print("Valid starting cells:", len(valid_start_cells))
-        print("-----------------------------\n")
+        # Identify the closest valid road to each corner
+        self.corner_start_cells = []
+        used_start_cells = set()
 
-        # Check if there are enough valid starting cells
-        if N > len(valid_start_cells):
+        for corner in corner_coordinates:
+            # Find the closest unused road that can reach a destination
+            available_roads = []
+
+            for cell, reachable_destinations in valid_start_cells:
+                if cell in used_start_cells:
+                    continue
+
+                distance = (
+                    abs(cell.coordinate[0] - corner[0]) +
+                    abs(cell.coordinate[1] - corner[1])
+                )
+
+                available_roads.append(
+                    (distance, cell, reachable_destinations)
+                )
+
+            if available_roads:
+                closest_distance = min(
+                    distance for distance, cell, destinations
+                    in available_roads
+                )
+
+                closest_roads = [
+                    (cell, destinations)
+                    for distance, cell, destinations in available_roads
+                    if distance == closest_distance
+                ]
+
+                selected_road = self.random.choice(closest_roads)
+
+                self.corner_start_cells.append(selected_road)
+                used_start_cells.add(selected_road[0])
+
+        # Display available corner starting positions
+        print("\n--- CORNER STARTING POSITIONS ---")
+        for cell, reachable_destinations in self.corner_start_cells:
+            print(
+                f"Position: {cell.coordinate} | "
+                f"Reachable destinations: {len(reachable_destinations)}"
+            )
+        print("---------------------------------\n")
+        # Identify all destinations reachable from the selected corners
+        all_reachable_destinations = set()
+        print("\n--- DESTINATIONS REACHABLE FROM CORNERS ---")
+        for cell, reachable_destinations in self.corner_start_cells:
+            corner_destinations = {
+                destination
+                for destination, path in reachable_destinations
+            }
+            all_reachable_destinations.update(corner_destinations)
+            print(
+                f"Corner {cell.coordinate} | "
+                f"Reachable destinations: "
+                f"{len(corner_destinations)}"
+            )
+        print(
+            f"\nTotal reachable destinations: "
+            f"{len(all_reachable_destinations)}/{len(destination_cells)}"
+        )
+        unreachable_destinations = (
+            set(destination_cells) - all_reachable_destinations
+        )
+        if unreachable_destinations:
+            print("Destinations unreachable from all selected corners:")
+            for destination in unreachable_destinations:
+                print(destination.coordinate)
+        else:
+            print("All destinations are reachable from at least one corner.")
+        print("---------------------------------------------\n")
+
+        if N > 0 and not self.corner_start_cells:
             raise ValueError(
-                f"Only {len(valid_start_cells)} road cells can reach "
-                f"a destination, but {N} cars were requested."
+                "There are no roads that can reach a destination."
             )
 
-        # Shuffle valid starting cells
-        self.random.shuffle(valid_start_cells)
-
-        # Create all the moving agents
-        # Contador de automoviles asignados a cada destino
-        destination_counts = {
-            destination: 0 for destination in destination_cells
+        # Initialize the counter for each reachable destination
+        self.destination_counts = {
+            destination: 0
+            for destination in destination_cells
         }
 
-        for i in range(N):
-            start_cell, reachable_destinations = valid_start_cells[i]
+        # Configure automatic car generation
+        self.total_cars = N
+        self.cars_created = 0
+        self.current_step = 0
+        self.spawn_interval = 1
 
-            car = Car(self, cell=start_cell, unique_id=f"{1000+i}")
-
-            # Buscar los destinos con menos automoviles asignados
-            min_cars = min(
-                destination_counts[destination]
-                for destination, path in reachable_destinations
-            )
-
-            # Obtener los destinos que tienen la menor cantidad de automoviles
-            available_destinations = [
-                (destination, path)
-                for destination, path in reachable_destinations
-                if destination_counts[destination] == min_cars
-            ]
-
-            # Seleccionar aleatoriamente entre los destinos disponibles
-            destination, path = self.random.choice(available_destinations)
-
-            car.destination = destination
-            car.path = path
-
-            # Actualizar el contador del destino seleccionado
-            destination_counts[destination] += 1
-
-            print(
-                f"Car {car.unique_id}: "
-                f"Start {start_cell.coordinate} -> "
-                f"Destination {destination.coordinate} | "
-                f"Path length: {len(path)}"
-            )
+        print(f"Total cars to generate: {self.total_cars}")
+        print(f"Car generation interval: every {self.spawn_interval} steps")
 
         self.running = True
 
+    def create_car(self):
+        from .pathfinding import astar
+
+        print("\n--- GENERATING CAR GROUP ---")
+        print(f"Cars created: {self.cars_created}/{self.total_cars}")
+
+        # Check whether the maximum number of cars has been reached
+        if self.cars_created >= self.total_cars:
+            print("All requested cars have been generated.")
+            return
+
+        # Calculate how many cars can still be generated
+        remaining_cars = self.total_cars - self.cars_created
+
+        # Generate up to four cars, one for each corner
+        cars_to_create = min(
+            len(self.corner_start_cells),
+            4,
+            remaining_cars
+        )
+
+        # Check whether all starting positions are available
+        for cell, reachable_destinations in self.corner_start_cells[:cars_to_create]:
+
+            occupied = any(
+                isinstance(agent, Car)
+                for agent in cell.agents
+            )
+
+            print(
+                f"Corner {cell.coordinate} | "
+                f"Occupied: {occupied}"
+            )
+
+            # Wait until all required starting positions are free
+            if occupied:
+                print("A starting corner is occupied. Group generation postponed.")
+                return
+
+        # Generate one car for each selected corner
+        for start_cell, reachable_destinations in self.corner_start_cells[:cars_to_create]:
+            # Check the maximum number of cars again
+            if self.cars_created >= self.total_cars:
+                break
+
+            # Get the destinations reachable from this corner
+            available_destinations = [
+                destination
+                for destination, old_path in reachable_destinations
+            ]
+
+            if not available_destinations:
+                print(
+                    f"No reachable destinations from "
+                    f"{start_cell.coordinate}."
+                )
+                continue
+
+            # Find the destination with fewer assigned cars
+            min_cars = min(
+                self.destination_counts[destination]
+                for destination in available_destinations
+            )
+
+            least_assigned_destinations = [
+                destination
+                for destination in available_destinations
+                if self.destination_counts[destination] == min_cars
+            ]
+
+            # Select one of the least assigned destinations
+            destination = self.random.choice(
+                least_assigned_destinations
+            )
+
+            # Calculate an independent path for this car
+            path = astar(self, start_cell, destination)
+
+            if path is None or len(path) == 0:
+                print(
+                    f"No valid path from {start_cell.coordinate} "
+                    f"to {destination.coordinate}."
+                )
+                continue
+
+            # Create the car
+            car = Car(
+                self,
+                cell=start_cell,
+                unique_id=f"{1000 + self.cars_created}"
+            )
+
+            car.destination = destination
+            car.path = path.copy()
+
+            # Register the initial position of the car
+            record_visit(self, start_cell)
+
+            # Update counters
+            self.cars_created += 1
+            self.destination_counts[destination] += 1
+
+            print(
+                f"Car {car.unique_id} created | "
+                f"Start: {start_cell.coordinate} | "
+                f"Destination: {destination.coordinate} | "
+                f"Path length: {len(car.path)}"
+            )
+            
+        print(
+            f"\nCars created after this group: "
+            f"{self.cars_created}/{self.total_cars}"
+        )
+        print("\n--- DESTINATION ASSIGNMENT COUNTS ---")
+        for dest, total in self.destination_counts.items():
+            print(
+                f"Destination {dest.coordinate}: {total} cars"
+            )
+        print("-------------------------------------")
+
+
     def step(self):
         """Advance the model by one step."""
+
+        # Move all existing agents
         self.agents.shuffle_do("step")
+
+        print("\n--- ACTIVE CARS ---")
+        for agent in self.agents:
+            if isinstance(agent, Car):
+                print(
+                    f"Car {agent.unique_id} | "
+                    f"Position: {agent.cell.coordinate} | "
+                    f"Destination: {agent.destination.coordinate} | "
+                    f"Remaining path: {len(agent.path)}"
+                )
+        print("-------------------")
+
+        # Update the step counter
+        self.current_step += 1
+
+        print(
+            f"\nCurrent step: {self.current_step} | "
+            f"Cars created: {self.cars_created}/{self.total_cars}"
+        )
+
+        # Generate a group of cars at the configured interval
+        if (self.current_step % self.spawn_interval == 0 and self.cars_created < self.total_cars):
+            self.create_car()
+
+        total_cars = sum(
+            isinstance(agent, Car)
+            for agent in self.agents
+        )
+
+        print(f"Total cars currently in model: {total_cars}")
+
+        # Check whether all cars have completed their routes
+        active_cars = [
+            agent
+            for agent in self.agents
+            if isinstance(agent, Car)
+        ]
+
+        if (self.cars_created == self.total_cars and len(active_cars) == 0 and not self.metrics_exported):
+            print("\n--- EXPORTING SIMULATION METRICS ---")
+            export_metrics(
+                self,
+                self.map_path,
+                output_dir=self.metrics_output_dir
+            )
+            self.metrics_exported = True
+            print("--- METRICS EXPORTED SUCCESSFULLY ---\n")

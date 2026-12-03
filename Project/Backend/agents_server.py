@@ -80,6 +80,9 @@ def getAgents():
             for (coordinate, a) in agents
         ]
 
+        print("Positions sent to frontend:", len(agentPositions))
+        print("Data sent:", agentPositions)
+
         return jsonify({'positions': agentPositions})
 
     except Exception as e:
@@ -147,12 +150,17 @@ def getObstacles():
 def updateModel():
     global currentStep, randomModel
     try:
+        # Check if the model has been initialized
+        if randomModel is None:
+            return jsonify({"message": "The model has not been initialized."}), 400
+
+        # Advance the model
         randomModel.step()
         currentStep += 1
 
         return jsonify({
-            'message': f'Model updated to step {currentStep}.',
-            'currentStep': currentStep
+            "message": f"Model updated to step {currentStep}.",
+            "currentStep": currentStep
         })
 
     except Exception as e:

@@ -6,6 +6,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8585:8585"
+    volumes:
+      - ./Backend/results:/app/results # para guardar las matrices de adyacencia y transicion, mapas de calor, etc.
     environment:
       FLASK_HOST: "0.0.0.0"
       FLASK_PORT: "8585"
