@@ -19,9 +19,16 @@ out vec3 v_normal;
 out vec3 v_surfaceToLight;
 out vec3 v_surfaceToView;
 out vec4 v_color;
+out vec3 v_worldPos;
 
 in vec2 a_texCoord;
 out vec2 v_texCoord;
+
+in vec3 a_emissive;
+out vec3 v_emissive;
+
+in float a_lightMask;
+out float v_lightMask;
 
 void main() {
     gl_Position = u_worldViewProjection * a_position;
@@ -29,6 +36,7 @@ void main() {
     v_normal = mat3(u_worldInverseTransform) * a_normal;
 
     vec3 surfaceWorldPosition = (u_world * a_position).xyz;
+    v_worldPos = surfaceWorldPosition;
 
     v_surfaceToLight = u_lightWorldPosition - surfaceWorldPosition;
     v_surfaceToView = u_viewWorldPosition - surfaceWorldPosition;
@@ -37,4 +45,8 @@ void main() {
     v_color = a_color;
 
     v_texCoord = a_texCoord;
+
+    v_emissive = a_emissive;
+
+    v_lightMask = a_lightMask;
 }

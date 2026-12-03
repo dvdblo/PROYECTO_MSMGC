@@ -17,6 +17,21 @@ uniform float u_shininess;
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 
+#define MAX_LIGHTS 200
+
+in vec3 v_worldPos;
+
+in vec3 v_emissive;
+in float v_lightMask;
+uniform vec3 u_signalColor;
+uniform float u_useSignal;
+
+uniform int u_numLights;
+uniform vec3 u_lightPos[MAX_LIGHTS];
+uniform vec3 u_lightColor[MAX_LIGHTS];
+uniform float u_lightRadius;
+uniform float u_lightIntensity;
+
 out vec4 outColor;
 
 void main() {
@@ -57,9 +72,30 @@ void main() {
         }
     }
 
+
     // White specular highlight
     vec4 specularColor = specular * vec4(1.0) * u_specularLight;
 
+    // Point lights found in the models (windows, street lamps, traffic lights)
+    vec3 pointLights = vec3(0.0);
+    for (int i = 0; i < MAX_LIGHTS; i++) {
+        if (i >= u_numLights) break;
+
+        vec3 toLight = u_lightPos[i] - v_worldPos;
+        float dist = length(toLight);
+        if (dist > u_lightRadius) continue;
+
+        float falloff = 1.0 - dist / u_lightRadius;
+        float att = falloff * falloff;
+        float d = max(dot(normal, normalize(toLight)), 0.0);
+
+        pointLights += u_lightColor[i] * d * att * u_lightIntensity * textureColor.rgb;
+    }
+
+    // Parts with the yellow material look "turned on" regardless of lighting
+    vec3 emissive = (u_useSignal > 0.5 && v_lightMask > 0.5) ? u_signalColor : v_emissive;
+
+
     // TODO 5: Final color
-    outColor = ambientColor + diffuseColor + specularColor;
+    outColor = ambientColor + diffuseColor + specularColor + vec4(pointLights + emissive, 0.0);
 }

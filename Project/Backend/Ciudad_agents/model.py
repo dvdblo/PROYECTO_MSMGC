@@ -80,7 +80,7 @@ class CityModel(Model):
         self.traffic_lights = []
 
         # Load the map file
-        with open(BASE_DIR / "city_files" / "2025_base.txt",
+        with open(BASE_DIR / "city_files" / "2022_base.txt",
                   encoding="utf-8") as baseFile:
 
             lines = [line.rstrip("\r\n") for line in baseFile if line.strip()]

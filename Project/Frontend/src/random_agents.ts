@@ -1,3 +1,4 @@
+
 /*
  * Drawing multiple objects to represent the agents from the Python server
  * Using the custom Object3D class.
@@ -11,7 +12,6 @@
  * 2026-09-04
  */
 
-
 'use strict';
 
 import * as twgl from 'twgl-base.js';
@@ -22,18 +22,101 @@ import { randomColor } from '../libs/color.ts';
 import { Object3DProgram } from '../libs/object3d_multi_shader.ts';
 import { Camera3D } from '../libs/camera3d.ts';
 import { cubeFaceColors } from '../libs/shapes.ts';
-import { ObjLoader, type ObjArrays } from '../libs/obj_loader.js';
-import trineo from './../assets/sleigh-obj/sleigh.obj?raw';
-import trineoMtl from './../assets/sleigh-obj/sleigh.mtl?raw';
-import trineoTexture from './../assets/sleigh-obj/sleigh_body_basecolor.jpg';
+import { ObjLoader, type ObjArrays, type LightPoint } from '../libs/obj_loader.js';
+
+import trineo from './../assets/models/sleigh-obj/sleigh-low.obj?raw';
+import trineoMtl from './../assets/models/sleigh-obj/sleigh-low.mtl?raw';
+import trineoTexture from './../assets/models/sleigh-obj/sleigh_body_basecolor.jpg';
+
+import villa_navidena from './../assets/models/christmas-village-house-obj/christmas-village-house-low.obj?raw';
+import villa_navidenaMtl from './../assets/models/christmas-village-house-obj/christmas-village-house-low.mtl?raw';
+import villa_navidenaTexture from './../assets/models/christmas-village-house-obj/christmas-village-house_body_basecolor.jpg';
+
+import casa_gengibre from './../assets/models/gingerbread-house-obj/gingerbread-house-low.obj?raw';
+import casa_gengibreMtl from './../assets/models/gingerbread-house-obj/gingerbread-house-low.mtl?raw';
+import casa_gengibreTexture from './../assets/models/gingerbread-house-obj/gingerbread-house_body_basecolor.jpg';
+
+import cabaña_nevada from './../assets/models/snowy-cabin-obj/snowy-cabin-obj-low.obj?raw';
+import cabaña_nevadaMtl from './../assets/models/snowy-cabin-obj/snowy-cabin-obj-low.mtl?raw';
+import cabaña_nevadaTexture from './../assets/models/snowy-cabin-obj/snowy-cabin_body_basecolor.jpg';
+
+import monstruo from './../assets/models/monstruo-obj/sombra_navidena_luces.obj?raw';
+import monstruoMtl from './../assets/models/monstruo-obj/sombra_navidena_luces.mtl?raw';
+
+import piso from './../assets/models/textura-piedra/Vol_23_1_Base_Color.png';
 
 // Functions and arrays for the communication with the API
-import { agents, obstacles, initAgentsModel,
-         update, getAgents, getObstacles } from '../libs/api_connection.js';
+import {
+    agents,
+    obstacles,
+    initAgentsModel,
+    update,
+    getAgents,
+    getObstacles
+} from '../libs/api_connection.js';
 
 // Define the shader code, using GLSL 3.00
 import vsColorGLSL from '../assets/shaders/vs_color.glsl?raw';
 import fsColorGLSL from '../assets/shaders/fs_color.glsl?raw';
+
+
+function calculateModelFit(arrays: ObjArrays) {
+    const positions = arrays.a_position.data;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (let i = 0; i < positions.length; i += 3) {
+        minX = Math.min(minX, positions[i]);
+        maxX = Math.max(maxX, positions[i]);
+
+        minZ = Math.min(minZ, positions[i + 2]);
+        maxZ = Math.max(maxZ, positions[i + 2]);
+    }
+
+    const width = maxX - minX;
+    const depth = maxZ - minZ;
+
+    const scaleX = 1 / width;
+    const scaleZ = 1 / depth;
+
+    return {
+        scale: Math.min(scaleX, scaleZ),
+        centerX: (minX + maxX) / 2,
+        centerZ: (minZ + maxZ) / 2,
+    };
+}
+
+type TrafficState = 'red' | 'green';
+
+// Color of the light cast on the surroundings
+const SIGNAL_LIGHT: Record<TrafficState, number[]> = {
+    red:   [1.0, 0.1, 0.1],
+    green: [0.1, 1.0, 0.2],
+};
+
+// Color of the eyes themselves (above 1 so they look very bright)
+const SIGNAL_EMISSIVE: Record<TrafficState, number[]> = {
+    red:   [3.0, 0.2, 0.2],
+    green: [0.2, 3.0, 0.4],
+};
+
+// The server sends state = true for green and false for red
+function signalState(object: Object3DProgram): TrafficState {
+    return (object as any).state ? 'green' : 'red';
+}
+
+// Yaw offset (radians) so each model's "front" points where we expect.
+// Adjust after testing: Math.PI / 2, Math.PI, -Math.PI / 2
+const MODEL_YAW_OFFSET: Record<string, number> = {
+    gingerbread: 0,
+    village: 0,
+    cabin: 0,
+    monster: 0,
+    sleigh: 0,
+};
 
 class APIConnectionScene extends Scene {
 
@@ -41,11 +124,13 @@ class APIConnectionScene extends Scene {
     settings = {
         // Speed in degrees
         rotationSpeed: {
-            x: 10,
-            y: 10,
-            z: 10,
+            x: 50,
+            y: 50,
+            z: 50,
         },
         updateDelay: 1000,
+        lightRadius: 3.0,
+        lightIntensity: 1.0,
     };
 
     // Duration of the animation in milliseconds
@@ -53,151 +138,507 @@ class APIConnectionScene extends Scene {
     object: Object3DProgram;
     elapsed: number = 0;
 
+    modelFits: Record<string, {
+        scale: number;
+        centerX: number;
+        centerZ: number;
+    }> = {};
+
+    modelLights: Record<string, LightPoint[]> = {};
+    frameLightUniforms: Record<string, unknown> = {};
+
     constructor(gl: WebGL2RenderingContext) {
         super(gl, {
             color: {vs: vsColorGLSL, fs: fsColorGLSL},
         });
 
-        // Configure the camera for this scene
+        // Configure the camera
         this.camera = new Camera3D(
-            0,              // ID
-            10,             // Distance to target
-            4,              // Azimut
-            0.8,              // Elevation
+            0,
+            10,
+            4,
+            0.8,
             [0, 0, 10],
-            [0, 0, 0]);
-        // Place the camera in a different position, where it can view the scene
+            [0, 0, 0]
+        );
+
         this.camera.panOffset = [0, 0, 0];
-        // Make the camera respond to keyboard events
         this.camera.setupControls();
 
-        // Create a base cube object to be replicated in the scene
-        const loader = new ObjLoader();
+        // -----------------------------------
+        // Sleigh
+        // -----------------------------------
 
-        // Primero cargamos los materiales
+        const loader = new ObjLoader();
         loader.loadMtl(trineoMtl);
 
-        // Después cargamos la geometría del modelo
         const objArrays: ObjArrays = loader.loadObj(trineo);
 
-        // Creamos el objeto utilizando la geometría OBJ
-        this.object = this.addObject('cube', 'color', objArrays, [1, 1, 1, 1]);
+        this.object = this.addObject(
+            "sleigh",
+            "color",
+            objArrays,
+            [1, 1, 1, 1]
+        );
 
-        // Cargamos la imagen como textura
         this.object.texture = twgl.createTexture(gl, {
             src: trineoTexture,
             flipY: true,
             min: gl.LINEAR,
             mag: gl.LINEAR,
         });
+
+        // -----------------------------------
+        // Monster: traffic light
+        // -----------------------------------
+
+        const loaderMonstruo = new ObjLoader();
+        loaderMonstruo.loadMtl(monstruoMtl);
+
+        // Traffic light: only the eyes cast light
+        loaderMonstruo.lightFilter = (_obj, matName) => /^Ojo/.test(matName);
+
+        const monstruoArrays: ObjArrays =
+            loaderMonstruo.loadObj(monstruo);
+
+        this.modelFits["monster"] = calculateModelFit(monstruoArrays);
+        this.modelLights["monster"] = loaderMonstruo.lightPoints; 
+
+        const monsterObject = this.addObject(
+            "monster",
+            "color",
+            monstruoArrays,
+            [1, 1, 1, 1]
+        );
+
+        // -----------------------------------
+        // Gingerbread house
+        // -----------------------------------
+
+        const loaderCasa = new ObjLoader();
+        loaderCasa.loadMtl(casa_gengibreMtl);
+
+        const casaArrays: ObjArrays =
+            loaderCasa.loadObj(casa_gengibre);
+
+        this.modelFits["gingerbread"] = calculateModelFit(casaArrays);
+        this.modelLights["gingerbread"] = loaderCasa.lightPoints; 
+
+        const gingerbreadObject = this.addObject(
+            "gingerbread",
+            "color",
+            casaArrays,
+            [1, 1, 1, 1]
+        );
+
+        // -----------------------------------
+        // Christmas village house
+        // -----------------------------------
+
+        const loaderVilla = new ObjLoader();
+        loaderVilla.loadMtl(villa_navidenaMtl);
+
+        const villaArrays: ObjArrays =
+            loaderVilla.loadObj(villa_navidena);
+
+        this.modelFits["village"] = calculateModelFit(villaArrays);
+        this.modelLights["village"] = loaderVilla.lightPoints;   
+
+        const villageObject = this.addObject(
+            "village",
+            "color",
+            villaArrays,
+            [1, 1, 1, 1]
+        );
+
+        // -----------------------------------
+        // Snowy cabin
+        // -----------------------------------
+
+        const loaderCabana = new ObjLoader();
+        loaderCabana.loadMtl(cabaña_nevadaMtl);
+
+        // Cabin: windows only, without the decorative bulbs
+        loaderCabana.lightFilter = (_obj, matName) => /window_glow/.test(matName);
+
+        const cabanaArrays: ObjArrays =
+            loaderCabana.loadObj(cabaña_nevada);
+
+        this.modelFits["cabin"] = calculateModelFit(cabanaArrays);
+        this.modelLights["cabin"] = loaderCabana.lightPoints; 
+
+        const cabinObject = this.addObject(
+            "cabin",
+            "color",
+            cabanaArrays,
+            [1, 1, 1, 1]
+        );
+
+        // -----------------------------------
+        // Road
+        // -----------------------------------
+        // Custom geometry: no OBJ or MTL required.
+        // The road occupies one complete cell on the XZ plane.
+
+        const roadArrays: ObjArrays = {
+            a_position: {
+                numComponents: 3,
+                data: [
+                    -0.5, 0, -0.5,
+                    -0.5, 0,  0.5,
+                     0.5, 0, -0.5,
+
+                     0.5, 0, -0.5,
+                    -0.5, 0,  0.5,
+                     0.5, 0,  0.5,
+                ],
+            },
+
+            a_color: {
+                numComponents: 4,
+                data: [
+                    1, 1, 1, 1,
+                    1, 1, 1, 1,
+                    1, 1, 1, 1,
+                    1, 1, 1, 1,
+                    1, 1, 1, 1,
+                    1, 1, 1, 1,
+                ],
+            },
+
+            a_normal: {
+                numComponents: 3,
+                data: [
+                    0, 1, 0,
+                    0, 1, 0,
+                    0, 1, 0,
+                    0, 1, 0,
+                    0, 1, 0,
+                    0, 1, 0,
+                ],
+            },
+
+            a_texCoord: {
+                numComponents: 2,
+                data: [
+                    0, 0,
+                    0, 1,
+                    1, 0,
+
+                    1, 0,
+                    0, 1,
+                    1, 1,
+                ],
+            },
+        };
+
+        const roadObject = this.addObject(
+            "road",
+            "color",
+            roadArrays,
+            [1, 1, 1, 1]
+        );
+
+        // -----------------------------------
+        // Cube: base object
+        // -----------------------------------
+
+        const cubeArrays = {
+            a_position: {
+                numComponents: 3,
+                data: [
+                    // Front
+                    -0.5, -0.5,  0.5,
+                    0.5, -0.5,  0.5,
+                    -0.5,  0.5,  0.5,
+                    -0.5,  0.5,  0.5,
+                    0.5, -0.5,  0.5,
+                    0.5,  0.5,  0.5,
+
+                    // Back
+                    -0.5, -0.5, -0.5,
+                    -0.5,  0.5, -0.5,
+                    0.5, -0.5, -0.5,
+                    -0.5,  0.5, -0.5,
+                    0.5,  0.5, -0.5,
+                    0.5, -0.5, -0.5,
+
+                    // Left
+                    -0.5, -0.5, -0.5,
+                    -0.5, -0.5,  0.5,
+                    -0.5,  0.5, -0.5,
+                    -0.5,  0.5, -0.5,
+                    -0.5, -0.5,  0.5,
+                    -0.5,  0.5,  0.5,
+
+                    // Right
+                    0.5, -0.5, -0.5,
+                    0.5,  0.5, -0.5,
+                    0.5, -0.5,  0.5,
+                    0.5,  0.5, -0.5,
+                    0.5,  0.5,  0.5,
+                    0.5, -0.5,  0.5,
+
+                    // Top
+                    -0.5,  0.5, -0.5,
+                    -0.5,  0.5,  0.5,
+                    0.5,  0.5, -0.5,
+                    -0.5,  0.5,  0.5,
+                    0.5,  0.5,  0.5,
+                    0.5,  0.5, -0.5,
+
+                    // Bottom
+                    -0.5, -0.5, -0.5,
+                    0.5, -0.5, -0.5,
+                    -0.5, -0.5,  0.5,
+                    0.5, -0.5, -0.5,
+                    0.5, -0.5,  0.5,
+                    -0.5, -0.5,  0.5,
+                ],
+            },
+            a_color: {
+                numComponents: 4,
+                data: Array(36).fill([1, 1, 1, 1]).flat(),
+            },
+            a_normal: {
+                numComponents: 3,
+                data: Array(36).fill([0, 1, 0]).flat(),
+            },
+            a_texCoord: {
+                numComponents: 2,
+                data: Array(36).fill([0, 0]).flat(),
+            },
+        };
+
+        this.addObject("cube", "color", cubeArrays, [1, 1, 1, 1]);
+
+        // -----------------------------------
+        // Load textures
+        // -----------------------------------
+
+        // Monster texture
+        monsterObject.texture = twgl.createTexture(gl, {
+            src: new Uint8Array([255, 255, 255, 255]),
+            width: 1,
+            height: 1,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
+
+        // Gingerbread texture
+        gingerbreadObject.texture = twgl.createTexture(gl, {
+            src: casa_gengibreTexture,
+            flipY: true,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
+
+        // Village texture
+        villageObject.texture = twgl.createTexture(gl, {
+            src: villa_navidenaTexture,
+            flipY: true,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
+
+        // Cabin texture
+        cabinObject.texture = twgl.createTexture(gl, {
+            src: cabaña_nevadaTexture,
+            flipY: true,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
+
+        // Road texture
+        roadObject.texture = twgl.createTexture(gl, {
+            src: piso,
+            flipY: true,
+            min: gl.LINEAR,
+            mag: gl.LINEAR,
+        });
     }
-    
-    prepareObject(object: Object3DProgram, viewProjectionMatrix: Mat4): void {
+
+    getModelMatrix(object: Object3DProgram, modelName: string): Mat4 {
         const v3_tra: Vec3 = object.posArray;
         const v3_sca: Vec3 = object.scaArray;
 
-        // Define the scale according to the object type
-        const objectType = (object as any).type;
-
-        switch (objectType) {
-            case "road":
-                // Roads are flat surfaces
-                v3_sca[0] = 1;
-                v3_sca[1] = 0.05;
-                v3_sca[2] = 1;
-                break;
-
-            case "building":
-                // Buildings are taller
-                v3_sca[0] = 0.9;
-                v3_sca[1] = 1.5;
-                v3_sca[2] = 0.9;
-                break;
-
-            case "traffic_light":
-                // Traffic lights are small vertical objects
-                v3_sca[0] = 0.15;
-                v3_sca[1] = 0.8;
-                v3_sca[2] = 0.15;
-                break;
-
-            case "destination":
-                // Destinations are small markers
-                v3_sca[0] = 0.4;
-                v3_sca[1] = 0.15;
-                v3_sca[2] = 0.4;
-                break;
+        const modelFit = this.modelFits[modelName];
+        let scale = 1, centerX = 0, centerZ = 0;
+        if (modelFit) {
+            scale = modelFit.scale;
+            centerX = modelFit.centerX;
+            centerZ = modelFit.centerZ;
         }
 
-        // Define the scale according to the object type
-        const objectType = (object as any).type;
-
-        switch (objectType) {
-            case "road":
-                // Roads are flat surfaces
-                v3_sca[0] = 1;
-                v3_sca[1] = 0.05;
-                v3_sca[2] = 1;
-                break;
-
-            case "building":
-                // Buildings are taller
-                v3_sca[0] = 0.9;
-                v3_sca[1] = 1.5;
-                v3_sca[2] = 0.9;
-                break;
-
-            case "traffic_light":
-                // Traffic lights are small vertical objects
-                v3_sca[0] = 0.15;
-                v3_sca[1] = 0.8;
-                v3_sca[2] = 0.15;
-                break;
-
-            case "destination":
-                // Destinations are small markers
-                v3_sca[0] = 0.4;
-                v3_sca[1] = 0.15;
-                v3_sca[2] = 0.4;
-                break;
-        }
-
-        const scaMat: Mat4 = M4.scale(v3_sca);
+        const adjustedScale: Vec3 = V3.create(v3_sca[0] * scale, v3_sca[1] * scale, v3_sca[2] * scale);
+        const scaMat: Mat4 = M4.scale(adjustedScale);
+        const centerMat: Mat4 = M4.translation(V3.create(-centerX, 0, -centerZ));
         const rotXMat: Mat4 = M4.rotationX(object.transforms.rr.x);
         const rotYMat: Mat4 = M4.rotationY(object.transforms.rr.y);
         const rotZMat: Mat4 = M4.rotationZ(object.transforms.rr.z);
         const traMat: Mat4 = M4.translation(v3_tra);
 
-        let transforms: Mat4 = M4.identity();
-        transforms = M4.multiply(scaMat, transforms);
+        let transforms: Mat4 = M4.multiply(scaMat, centerMat);
         transforms = M4.multiply(rotXMat, transforms);
         transforms = M4.multiply(rotYMat, transforms);
         transforms = M4.multiply(rotZMat, transforms);
         transforms = M4.multiply(traMat, transforms);
+        return transforms;
+    }
+
+    prepareObject(
+        object: Object3DProgram,
+        viewProjectionMatrix: Mat4
+    ): void {
+
+        const modelName = (object as any).modelName || "cube";
+
+        //Código que antes estaba en este metodo
+        const transforms: Mat4 = this.getModelMatrix(object, modelName); 
 
         // Apply the projection to the final matrix
-        const wvpMat: Mat4 = M4.multiply(viewProjectionMatrix, transforms);
+        const wvpMat: Mat4 = M4.multiply(
+            viewProjectionMatrix,
+            transforms
+        );
+
         const normalMat = M4.transpose(M4.inverse(transforms));
+
+        const isSignal = modelName === 'monster';
+        const state = signalState(object);
 
         const uniforms = {
             u_world: transforms,
             u_worldViewProjection: wvpMat,
             u_worldInverseTransform: normalMat,
+
             u_ambientLight: [0.2, 0.2, 0.2, 1],
             u_diffuseLight: [0.7, 0.7, 0.7, 1],
             u_specularLight: [0.3, 0.3, 0.3, 1],
+
             u_shininess: object.shininess,
-            u_lightWorldPosition: [10, 0, 10],
+
+            u_lightWorldPosition: [10, 20, 10],
             u_viewWorldPosition: this.camera.posArray,
+
             u_texture: object.texture,
+            ...this.frameLightUniforms,
+            u_useSignal: isSignal ? 1 : 0,
+            u_signalColor: isSignal ? SIGNAL_EMISSIVE[state] : [0, 0, 0],
         };
 
-        this.drawObject('cube', uniforms);
+        this.drawObject(modelName, uniforms);
     }
 
+    collectLights(max = 200): Record<string, unknown> {
+        const cam = this.camera.posArray;
+        const found: { pos: number[]; color: number[]; d2: number }[] = [];
+
+        for (const object of [...obstacles, ...agents]) {
+            const modelName = (object as any).modelName;
+            const points = this.modelLights[modelName];
+            if (!points || points.length === 0) continue;
+
+            const m = this.getModelMatrix(object, modelName);
+            for (const p of points) {
+                // Transform the point by the matrix (column-major: translation in m[12..14])
+                const [x, y, z] = p.position;
+                const wx = m[0] * x + m[4] * y + m[8]  * z + m[12];
+                const wy = m[1] * x + m[5] * y + m[9]  * z + m[13];
+                const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+                const d2 = (wx - cam[0]) ** 2 + (wy - cam[1]) ** 2 + (wz - cam[2]) ** 2;
+                const color = modelName === 'monster'
+                    ? SIGNAL_LIGHT[signalState(object)]
+                    : p.color;
+                found.push({ pos: [wx, wy, wz], color, d2 });
+            }
+        }
+
+        found.sort((a, b) => a.d2 - b.d2);
+        const sel = found.slice(0, max);
+
+        const pos = new Float32Array(max * 3);
+        const col = new Float32Array(max * 3);
+        sel.forEach((l, i) => {
+            pos.set(l.pos, i * 3);
+            col.set(l.color.slice(0, 3), i * 3);
+        });
+        return {
+            u_numLights: sel.length,
+            u_lightPos: pos,
+            u_lightColor: col,
+            u_lightRadius: this.settings.lightRadius,
+            u_lightIntensity: this.settings.lightIntensity,
+        };
+    }
+
+    private orientedCount = -1;
+
+    // Closest road cell on the XZ plane
+    nearestRoad(object: Object3DProgram): Object3DProgram | undefined {
+        const px = object.transforms.t.x;
+        const pz = object.transforms.t.z;
+        let best: Object3DProgram | undefined = undefined;
+        let bestD = Infinity;
+
+        for (const o of obstacles) {
+            if ((o as any).modelName !== 'road') continue;
+            const d = (o.transforms.t.x - px) ** 2 + (o.transforms.t.z - pz) ** 2;
+            if (d < bestD) {
+                bestD = d;
+                best = o;
+            }
+        }
+        return best;
+    }
+
+    // Turn a static object to face the nearest road, snapped to 90 degrees
+    faceNearestRoad(object: Object3DProgram, modelName: string): void {
+        const road = this.nearestRoad(object);
+        if (!road) return;
+
+        const dx = road.transforms.t.x - object.transforms.t.x;
+        const dz = road.transforms.t.z - object.transforms.t.z;
+        if (dx === 0 && dz === 0) return;
+
+        const step = Math.PI / 2;
+        const yaw = Math.round(Math.atan2(dx, dz) / step) * step;
+        object.transforms.rr.y = yaw + (MODEL_YAW_OFFSET[modelName] ?? 0);
+    }
+
+    updateOrientations(deltaTime: number): void {
+
+        // Houses and traffic lights: only recompute when the obstacles change
+        if (this.orientedCount !== obstacles.length) {
+            for (const o of obstacles) {
+                const m = (o as any).modelName;
+                if (m === 'gingerbread' || m === 'village' || m === 'cabin' || m === 'monster') {
+                    this.faceNearestRoad(o, m);
+                }
+            }
+            this.orientedCount = obstacles.length;
+        }
+
+        // Sleighs: face the direction of their last movement
+        for (const car of agents) {
+            const cur = car.posArray;
+            const old = car.oldPosArray;
+            const dx = cur[0] - old[0];
+            const dz = cur[2] - old[2];
+            if (dx * dx + dz * dz < 1e-6) continue;   // stopped: keep the last heading
+
+            const target = Math.atan2(dx, dz) + (MODEL_YAW_OFFSET['sleigh'] ?? 0);
+
+            // Shortest turn, smoothed over ~150 ms
+            let diff = target - car.transforms.rr.y;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            car.transforms.rr.y += diff * Math.min(1, deltaTime / 150);
+        }
+    }
 
     // Function to do the actual display of the scene
     async render(deltaTime: number): Promise<number> {
+
         const { gl } = this;
 
         // Clear the canvas
@@ -211,7 +652,8 @@ class APIConnectionScene extends Scene {
         // Scene uniforms
         const globalUniforms = {
             u_viewWorldPosition: this.camera.posArray,
-        }
+        };
+
         // Set the global uniforms for all the programs used
         for (const [_name, program] of this.programs) {
             gl.useProgram(program.program);
@@ -220,15 +662,18 @@ class APIConnectionScene extends Scene {
 
         // Check for camera keys and update the camera position
         this.camera.checkKeys();
+
         const viewProjectionMatrix = this.camera.setupViewProjection(gl);
 
+        this.updateOrientations(deltaTime);  
+        this.frameLightUniforms = this.collectLights(200);
         this.renderObstacles(viewProjectionMatrix, deltaTime);
         this.renderAgents(viewProjectionMatrix, deltaTime);
 
         // Update the scene after the elapsed duration
         if (this.elapsed >= this.settings.updateDelay) {
             this.elapsed = 0;
-            await update(this, 'cube');
+            await update(this);
         } else {
             this.elapsed += deltaTime;
         }
@@ -240,43 +685,58 @@ class APIConnectionScene extends Scene {
         viewProjectionMatrix: Mat4,
         deltaTime: number
     ): void {
-        console.log("Obstacles to render:", obstacles.length);
+
         for (const object of obstacles) {
-                this.prepareObject(object, viewProjectionMatrix);
+            this.prepareObject(object, viewProjectionMatrix);
         }
     }
+
 
     renderAgents(
         viewProjectionMatrix: Mat4,
         deltaTime: number
     ): void {
-        console.log("Agentes a dibujar:", agents.length);
-        for (const object of agents) {
-                this.prepareObject(object, viewProjectionMatrix);
-        }
 
+        for (const object of agents) {
+            this.prepareObject(object, viewProjectionMatrix);
+        }
     }
+
 
     // Setup UI controls to transform the object
     setupUI() {
+
         const gui = new GUI();
 
-        const animFolder = gui.addFolder('Animation:')
+        gui.add(this.settings, 'lightRadius', 0.5, 15).name('Light radius');
+        gui.add(this.settings, 'lightIntensity', 0, 3).name('Light intensity');
 
-        animFolder.add( this.settings, 'updateDelay', 0, 2000)
+        const animFolder = gui.addFolder('Animation:');
+
+        animFolder.add(
+            this.settings,
+            'updateDelay',
+            0,
+            2000
+        );
     }
 }
 
+
 /*
- * Main function to initialize the WebGL context, create the scene, and set up the UI.
+ * Main function to initialize the WebGL context,
+ * create the scene, and set up the UI.
  */
 async function main(): Promise<number> {
+
     const canvas = document.querySelector('canvas');
+
     if (!canvas) {
         throw new Error('No canvas element found in the document');
     }
 
     const gl = canvas.getContext('webgl2');
+
     if (!gl) {
         throw new Error('WebGL2 is not supported by this browser');
     }
@@ -284,19 +744,24 @@ async function main(): Promise<number> {
     const scene = new APIConnectionScene(gl);
 
     console.log("1. Initializing model...");
+
     await initAgentsModel();
 
     console.log("2. Getting agents...");
-    await getAgents(scene, 'cube');
+
+    await getAgents(scene, 'sleigh');
 
     console.log("3. Getting obstacles...");
+
     await getObstacles(scene, 'cube');
 
     console.log("4. Initializing scene...");
+
     scene.setupUI();
+
     scene.draw(0);
 
     return 0;
 }
 
-main()
+main();
