@@ -2,6 +2,7 @@ from pathlib import Path
 from mesa import Model
 from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import Car, Traffic_Light, Destination, Obstacle, Road
+from .metricas_ciudad import initialize_metrics, record_visit, export_metrics
 import json
 
 class RandomModel(Model):
@@ -72,6 +73,12 @@ class CityModel(Model):
         # Get the directory where model.py is located
         BASE_DIR = Path(__file__).resolve().parent.parent
 
+        # Save the path of the map used in the simulation
+        self.map_path = BASE_DIR / "city_files" / "2026_base.txt"
+
+        # Directory where the metrics will be exported
+        self.metrics_output_dir = BASE_DIR / "results"
+
         # Load the map dictionary
         with open(BASE_DIR / "city_files" / "mapDictionary.json", encoding="utf-8") as mapFile:
             dataDictionary = json.load(mapFile)
@@ -80,7 +87,7 @@ class CityModel(Model):
         self.traffic_lights = []
 
         # Load the map file
-        with open(BASE_DIR / "city_files" / "2025_base.txt",
+        with open(BASE_DIR / "city_files" / "2026_base.txt",
                   encoding="utf-8") as baseFile:
 
             lines = [line.rstrip("\r\n") for line in baseFile if line.strip()]
@@ -121,6 +128,16 @@ class CityModel(Model):
 
                     elif col == "D":
                         Destination(self, cell)
+
+        # Initialize simulation metrics after loading the complete map
+        initialize_metrics(self)
+
+        print("\n--- METRICS INITIALIZED ---")
+        print("Metric nodes:", len(self.metric_cells))
+        print("Transition matrix size:",
+              len(self.transition_counts), "x",
+              len(self.transition_counts))
+        print("---------------------------\n")
 
         # Identify cells that contain roads and have available capacity
         road_cells = []
@@ -396,7 +413,7 @@ class CityModel(Model):
         self.total_cars = N
         self.cars_created = 0
         self.current_step = 0
-        self.spawn_interval = 10
+        self.spawn_interval = 1
 
         print(f"Total cars to generate: {self.total_cars}")
         print(f"Car generation interval: every {self.spawn_interval} steps")
@@ -495,6 +512,9 @@ class CityModel(Model):
         car.destination = destination
         car.path = path.copy()
 
+        # Register the initial position of the car
+        record_visit(self, start_cell)
+
         self.cars_created += 1
         self.destination_counts[destination] += 1
 
@@ -545,3 +565,20 @@ class CityModel(Model):
         )
 
         print(f"Total cars currently in model: {total_cars}")
+
+        # Check whether all cars have completed their routes
+        active_cars = [
+            agent
+            for agent in self.agents
+            if isinstance(agent, Car)
+        ]
+
+        if (self.cars_created == self.total_cars and len(active_cars) == 0 and not self.metrics_exported):
+            print("\n--- EXPORTING SIMULATION METRICS ---")
+            export_metrics(
+                self,
+                self.map_path,
+                output_dir=self.metrics_output_dir
+            )
+            self.metrics_exported = True
+            print("--- METRICS EXPORTED SUCCESSFULLY ---\n")

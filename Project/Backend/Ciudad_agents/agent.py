@@ -1,5 +1,5 @@
 from mesa.discrete_space import CellAgent, FixedAgent
-
+from .metricas_ciudad import record_visit
 
 class Car(CellAgent):
     """
@@ -109,8 +109,19 @@ class Car(CellAgent):
             )
             return
 
+        # Save the previous position
+        previous_cell = self.cell
+
         # Move the car to the next cell
         self.cell = next_cell
+
+        # Register the visit and the directed transition
+        record_visit(
+            self.model,
+            next_cell,
+            previous_cell
+        )
+
         self.path.pop(0)
         self.steps_taken += 1
 
