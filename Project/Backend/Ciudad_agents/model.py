@@ -20,8 +20,6 @@ class RandomModel(Model):
         self.seed = seed
         self.width = width
         self.height = height
-        self.total_arrived = 0
-        self.competition_interval = 10
 
         # Creates the grid
         self.grid = OrthogonalMooreGrid([width, height], torus=False)
@@ -420,6 +418,8 @@ class CityModel(Model):
         self.cars_created = 0
         self.current_step = 0
         self.spawn_interval = 1
+        self.total_arrived = 0
+        self.competition_interval = 10
 
         print(f"Total cars to generate: {self.total_cars}")
         print(f"Car generation interval: every {self.spawn_interval} steps")
