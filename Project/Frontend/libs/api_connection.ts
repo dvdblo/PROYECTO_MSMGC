@@ -100,14 +100,17 @@ export async function getAgents(
                     agents.push(newAgent);
                     console.log("Created car:", agent.id);
                 } else {
-
-                    // Update the position of an existing agent
-                    current_agent.oldPosArray = current_agent.posArray;
-                    current_agent.setPosition(
+                    // Update the position of an existing agent. Set the initial and target positions for the animation
+                    (current_agent as any).startPos = Array.from(
+                        current_agent.posArray
+                    );
+                    (current_agent as any).targetPos = [
                         agent.x,
                         agent.y,
                         agent.z
-                    );
+                    ];
+                    // Reset the animation progress
+                    (current_agent as any).animationElapsed = 0;
                 }
             }
             // Remove agents that no longer exist in the backend

@@ -201,9 +201,41 @@ class APIConnectionScene extends Scene {
     ): void {
         console.log("Agentes a dibujar:", agents.length);
         for (const object of agents) {
-                this.prepareObject(object, viewProjectionMatrix);
-        }
+            const agent = object as any;
 
+            // Check whether the agent has a target position
+            if (agent.targetPos && agent.startPos) {
+                // Update animation time
+                agent.animationElapsed += deltaTime;
+
+                // Calculate animation progress (0 to 1)
+                const duration = Math.max(1, this.settings.updateDelay);
+                const progress = Math.min(agent.animationElapsed / duration, 1);
+
+                // Calculate the interpolated position
+                const x = agent.startPos[0] + (agent.targetPos[0] - agent.startPos[0]) * progress;
+                const y = agent.startPos[1] + (agent.targetPos[1] - agent.startPos[1]) * progress;
+                const z = agent.startPos[2] + (agent.targetPos[2] - agent.startPos[2]) * progress;
+
+                // Update the visual position of the agent
+                object.setPosition(x, y, z);
+
+                // Finish the animation
+                if (progress >= 1) {
+                    object.setPosition(
+                        agent.targetPos[0],
+                        agent.targetPos[1],
+                        agent.targetPos[2]
+                    );
+
+                    agent.startPos = null;
+                    agent.targetPos = null;
+                    agent.animationElapsed = 0;
+                }
+            }
+            // Draw the agent in its current position
+            this.prepareObject(object, viewProjectionMatrix);
+        }
     }
 
     // Setup UI controls to transform the object
