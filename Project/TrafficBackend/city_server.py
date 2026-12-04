@@ -19,7 +19,6 @@ currentStep = 0
 app = Flask("Traffic example")
 cors = CORS(app, origins=["http://localhost"])
 
-
 # This route will be used to send the parameters of the simulation to the server.
 # The servers expects a POST request with the parameters in a.json.
 @app.route("/init", methods=["GET", "POST"])
