@@ -5,62 +5,9 @@ from .agent import Car, Traffic_Light, Destination, Obstacle, Road
 from .metricas_ciudad import initialize_metrics, record_visit, export_metrics, send_competition_metrics
 import json
 
-class RandomModel(Model):
-    """
-    Creates a new model with random agents.
-    Args:
-        num_agents: Number of cars in the simulation
-        height, width: The size of the grid
-    """
-    def __init__(self, num_agents=10, width=8, height=8, seed=42):
-
-        super().__init__(seed=seed)
-
-        self.num_agents = num_agents
-        self.seed = seed
-        self.width = width
-        self.height = height
-
-        # Creates the grid
-        self.grid = OrthogonalMooreGrid([width, height], torus=False)
-
-        # Identify the coordinates of the border of the grid
-        border = [(x, y) for y in range(height)
-                  for x in range(width)
-                  if y in [0, height - 1] or x in [0, width - 1]]
-
-        # Create the border cells as obstacles
-        for cell in self.grid:
-            if cell.coordinate in border:
-                Obstacle(self, cell=cell)
-
-        # Identify cells that do not have an obstacle in them
-        empty_cells = list(self.grid.empties.cells)
-
-        # Shuffle the empty cells
-        self.random.shuffle(empty_cells)
-
-        # Check if there are enough empty cells for all cars
-        if num_agents > len(empty_cells):
-            raise ValueError("There are not enough empty cells for all cars.")
-
-        # Create all the moving agents
-        for i in range(self.num_agents):
-            Car(self, cell=empty_cells[i], unique_id=f"{1000+i}")
-
-        self.running = True
-
-    def step(self):
-        """Advance the model by one step."""
-        self.agents.shuffle_do("step")
-
-
-
-
 class CityModel(Model):
     """
     Creates a model based on a city map.
-
     Args:
         N: Number of cars in the simulation
         seed: Random seed for the model
@@ -87,8 +34,7 @@ class CityModel(Model):
         self.traffic_lights = []
 
         # Load the map file
-        with open(BASE_DIR / "city_files" / "2022_base.txt",
-                  encoding="utf-8") as baseFile:
+        with open(BASE_DIR / "city_files" / "2026_base.txt", encoding="utf-8") as baseFile:
 
             lines = [line.rstrip("\r\n") for line in baseFile if line.strip()]
             self.width = len(lines[0])
@@ -98,6 +44,7 @@ class CityModel(Model):
             if any(len(row) != self.width for row in lines):
                 raise ValueError("The city map has rows with different widths.")
 
+            # Create the city grid
             self.grid = OrthogonalMooreGrid(
                 [self.width, self.height],
                 capacity=100,
@@ -108,6 +55,7 @@ class CityModel(Model):
             for r, row in enumerate(lines):
                 for c, col in enumerate(row):
 
+                    # Reverse the vertical coordinate to match the grid
                     cell = self.grid[(c, self.height - r - 1)]
 
                     if col in ["v", "^", ">", "<"]:
@@ -132,13 +80,6 @@ class CityModel(Model):
         # Initialize simulation metrics after loading the complete map
         initialize_metrics(self)
 
-        print("\n--- METRICS INITIALIZED ---")
-        print("Metric nodes:", len(self.metric_cells))
-        print("Transition matrix size:",
-              len(self.transition_counts), "x",
-              len(self.transition_counts))
-        print("---------------------------\n")
-
         # Identify cells that contain roads and have available capacity
         road_cells = []
 
@@ -157,145 +98,8 @@ class CityModel(Model):
         if not destination_cells:
             raise ValueError("There are no destinations in the city map.")
 
-        print("\n--- CITY MODEL DEBUG ---")
-        print("Road cells:", len(road_cells))
-        print("Destination cells:", len(destination_cells))
-
         # Import A* after the agent classes have been initialized
         from .pathfinding import astar, get_agent, get_neighbors
-
-        # Check the connections between roads
-        print("\n--- ROAD CONNECTIONS DEBUG ---")
-
-        direction_count = {
-            "Right": 0,
-            "Left": 0,
-            "Up": 0,
-            "Down": 0
-        }
-
-        roads_with_neighbors = 0
-        roads_without_neighbors = 0
-
-        for cell in road_cells:
-
-            road = get_agent(cell, Road)
-            direction_count[road.direction] += 1
-
-            neighbors = get_neighbors(self, cell)
-
-            if neighbors:
-                roads_with_neighbors += 1
-            else:
-                roads_without_neighbors += 1
-
-        print("Roads by direction:", direction_count)
-        print("Roads with neighbors:", roads_with_neighbors)
-        print("Roads without neighbors:", roads_without_neighbors)
-
-        # Show the connections of the first 10 roads
-        print("\n--- FIRST 10 ROAD CONNECTIONS ---")
-
-        for cell in road_cells[:10]:
-            road = get_agent(cell, Road)
-            neighbors = get_neighbors(self, cell)
-
-            print(
-                "Position:", cell.coordinate,
-                "| Direction:", road.direction,
-                "| Neighbors:", [neighbor.coordinate for neighbor in neighbors]
-            )
-
-        # Check which roads connect to destinations
-        print("\n--- DESTINATION CONNECTIONS ---")
-
-                # Check all adjacent cells around each destination
-        print("\n--- DESTINATION ADJACENT CELLS DEBUG ---")
-
-        directions = {
-            "Right": (1, 0),
-            "Left": (-1, 0),
-            "Up": (0, 1),
-            "Down": (0, -1)
-        }
-
-        for destination in destination_cells:
-
-            x, y = destination.coordinate
-
-            print("\nDestination:", destination.coordinate)
-
-            for direction, (dx, dy) in directions.items():
-
-                nx = x + dx
-                ny = y + dy
-
-                if (0 <= nx < self.width and 0 <= ny < self.height):
-
-                    adjacent_cell = self.grid[(nx, ny)]
-
-                    adjacent_agents = []
-
-                    for agent in adjacent_cell.agents:
-
-                        if isinstance(agent, Road):
-                            adjacent_agents.append(
-                                "Road (" + agent.direction + ")"
-                            )
-
-                        elif isinstance(agent, Traffic_Light):
-                            adjacent_agents.append("Traffic Light")
-
-                        elif isinstance(agent, Destination):
-                            adjacent_agents.append("Destination")
-
-                        elif isinstance(agent, Obstacle):
-                            adjacent_agents.append("Obstacle")
-
-                    print(
-                        direction,
-                        "| Position:", (nx, ny),
-                        "| Agents:", adjacent_agents
-                    )
-
-        print("----------------------------------------\n")
-
-        for destination in destination_cells:
-            incoming_roads = []
-
-            for cell in road_cells:
-                if destination in get_neighbors(self, cell):
-                    incoming_roads.append(cell.coordinate)
-
-            print(
-                "Destination:", destination.coordinate,
-                "| Incoming roads:", incoming_roads
-            )
-
-        print("-----------------------------\n")
-
-        # Check whether destinations can be reached from any road
-        print("\n--- ASTAR VALIDATION DEBUG ---")
-
-        reachable_count = 0
-        unreachable_destinations = []
-        for destination in destination_cells:
-            reachable_roads = []
-            for cell in road_cells:
-                path = astar(self, cell, destination)
-                if path is not None and len(path) > 0:
-                    reachable_roads.append(cell.coordinate)
-            if reachable_roads:
-                reachable_count += 1
-            else:
-                unreachable_destinations.append(destination.coordinate)
-            print(
-                "Destination:", destination.coordinate,
-                "| Reachable roads:", len(reachable_roads)
-            )
-        print("\nDestinations reachable:", reachable_count)
-        print("Destinations unreachable:", unreachable_destinations)
-        print("--------------------------------\n")
 
         # Identify road cells that can reach at least one destination
         valid_start_cells = []
@@ -365,32 +169,16 @@ class CityModel(Model):
                 self.corner_start_cells.append(selected_road)
                 used_start_cells.add(selected_road[0])
 
-        # Display available corner starting positions
-        print("\n--- CORNER STARTING POSITIONS ---")
-        for cell, reachable_destinations in self.corner_start_cells:
-            print(
-                f"Position: {cell.coordinate} | "
-                f"Reachable destinations: {len(reachable_destinations)}"
-            )
-        print("---------------------------------\n")
         # Identify all destinations reachable from the selected corners
         all_reachable_destinations = set()
-        print("\n--- DESTINATIONS REACHABLE FROM CORNERS ---")
+
         for cell, reachable_destinations in self.corner_start_cells:
             corner_destinations = {
                 destination
                 for destination, path in reachable_destinations
             }
             all_reachable_destinations.update(corner_destinations)
-            print(
-                f"Corner {cell.coordinate} | "
-                f"Reachable destinations: "
-                f"{len(corner_destinations)}"
-            )
-        print(
-            f"\nTotal reachable destinations: "
-            f"{len(all_reachable_destinations)}/{len(destination_cells)}"
-        )
+
         unreachable_destinations = (
             set(destination_cells) - all_reachable_destinations
         )
@@ -429,9 +217,6 @@ class CityModel(Model):
     def create_car(self):
         from .pathfinding import astar
 
-        print("\n--- GENERATING CAR GROUP ---")
-        print(f"Cars created: {self.cars_created}/{self.total_cars}")
-
         # Check whether the maximum number of cars has been reached
         if self.cars_created >= self.total_cars:
             print("All requested cars have been generated.")
@@ -453,11 +238,6 @@ class CityModel(Model):
             occupied = any(
                 isinstance(agent, Car)
                 for agent in cell.agents
-            )
-
-            print(
-                f"Corner {cell.coordinate} | "
-                f"Occupied: {occupied}"
             )
 
             # Wait until all required starting positions are free
@@ -539,30 +319,13 @@ class CityModel(Model):
             f"\nCars created after this group: "
             f"{self.cars_created}/{self.total_cars}"
         )
-        print("\n--- DESTINATION ASSIGNMENT COUNTS ---")
-        for dest, total in self.destination_counts.items():
-            print(
-                f"Destination {dest.coordinate}: {total} cars"
-            )
-        print("-------------------------------------")
 
 
     def step(self):
-        """Advance the model by one step."""
+        #Advance the model by one step
 
         # Move all existing agents
         self.agents.shuffle_do("step")
-
-        print("\n--- ACTIVE CARS ---")
-        for agent in self.agents:
-            if isinstance(agent, Car):
-                print(
-                    f"Car {agent.unique_id} | "
-                    f"Position: {agent.cell.coordinate} | "
-                    f"Destination: {agent.destination.coordinate} | "
-                    f"Remaining path: {len(agent.path)}"
-                )
-        print("-------------------")
 
         # Update the step counter
         self.current_step += 1
