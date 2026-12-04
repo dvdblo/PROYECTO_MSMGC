@@ -1,13 +1,7 @@
-# TC2008B. Sistemas Multiagentes y Gráficas Computacionales
-# Python flask server to interact with webGL.
-# Octavio Navarro. 2024
-
 import os
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS, cross_origin
-#from randomAgents.model import RandomModel
-#from randomAgents.agent import RandomAgent, ObstacleAgent
 from Ciudad_agents.model import CityModel
 from Ciudad_agents.agent import Car, Obstacle, Traffic_Light, Destination, Road
 
