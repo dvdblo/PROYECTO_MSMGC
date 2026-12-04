@@ -1,10 +1,3 @@
-/*
- * Functions to connect to an external API to get the coordinates of agents
- *
- * Gilberto Echeverria
- * 2026-09-04
- */
-
 'use strict';
 
 import { type Color } from '../libs/color.ts';
