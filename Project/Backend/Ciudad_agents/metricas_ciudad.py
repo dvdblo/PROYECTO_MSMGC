@@ -201,7 +201,7 @@ import json
 
 def send_competition_metrics(current_cars, total_arrived, total_spawned):
 
-    url = "http://10.49.12.56:5000/api/"
+    url = "http://localhost:5000/api/"
     endpoint = "attempt"
 
     data = {
@@ -217,17 +217,15 @@ def send_competition_metrics(current_cars, total_arrived, total_spawned):
         "Content-Type": "application/json"
     }
 
-    # try:
-    response = requests.post(url + endpoint, json=data, timeout=10)
-    status = "successful" if response.status_code == 200 else "failed"
-    print(f"Request {status}. Status code: {response.status_code}")
-    print("Response:", response.json())
+    try:
+        response = requests.post(url + endpoint, json=data, timeout=1)
+        status = "successful" if response.status_code == 200 else "failed"
 
-    print(
-        "Request " + "successful" if response.status_code == 200 else "failed",
-        "Status code:", response.status_code
-    )
-    print("Response:", response.json())
+        print(
+            "Request " + "successful" if response.status_code == 200 else "failed",
+            "Status code:", response.status_code
+        )
+        print("Response:", response.json())
 
-    # except requests.RequestException as error:
-    #     print("Error sending metrics:", error)
+    except requests.RequestException as error:
+        print("Error sending metrics:", error)

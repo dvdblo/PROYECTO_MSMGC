@@ -21,7 +21,7 @@ export const obstacles: Object3DProgram[] = [];
 
 // Define the data object to send to the server
 const initData = {
-    NAgents: 10000
+    NAgents: 50
 };
 
 // Define the colors for each type of object
@@ -99,7 +99,6 @@ export async function getAgents(
             const activeAgentIds = new Set(
                 result.positions.map((agent: any) => String(agent.id))
             );
-            console.log("Agents received:", result.positions.length);
             // Create or update agents
             for (const agent of result.positions) {
                 const current_agent = agents.find(
@@ -186,11 +185,6 @@ export async function getObstacles(
         if (response.ok) {
 
             let result = await response.json();
-
-            console.log("Static objects received:", result.positions);
-            console.log("Number of static objects:", result.positions.length);
-
-            console.log("Obstáculos recibidos:", result.positions.length);
 
             for (const obstacle of result.positions) {
 
@@ -295,14 +289,6 @@ export async function getObstacles(
                 }
             }
             console.log("Obstáculos guardados:", obstacles.length);
-
-            console.table(obstacles.map(obstacle => ({
-                id: obstacle.id,
-                x: obstacle.posArray[0],
-                y: obstacle.posArray[1],
-                z: obstacle.posArray[2],
-                modelName: obstacle.modelName
-            })));
         }
 
     } catch (error) {

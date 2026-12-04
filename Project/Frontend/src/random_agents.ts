@@ -70,6 +70,10 @@ import ambNy from './../assets/skybox/06_down.jpg';   // -Y (down)
 import ambPz from './../assets/skybox/05_front.jpg';   // +Z (front)
 import ambNz from './../assets/skybox/03_back.jpg';   // -Z (back)
 
+//Shaders for falling snow
+import vsSnowGLSL from '../assets/shaders/vs_snow.glsl?raw';
+import fsSnowGLSL from '../assets/shaders/fs_snow.glsl?raw';
+
 function loadImage(src: string): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
         const img = new Image();
@@ -153,6 +157,10 @@ const MODEL_YAW_OFFSET: Record<string, number> = {
 // World units between cells (roads are 1x1)
 const CELL = 1;
 
+// Size of the snow volume (x, y, z) and number of flakes
+const SNOW_BOX = [40, 15, 40];
+const SNOW_COUNT = 4000;
+
 // If the server's Y axis ends up mirrored in your world Z, change to -1
 const Z_SIGN = 1;
 
@@ -174,12 +182,17 @@ class APIConnectionScene extends Scene {
             y: 50,
             z: 50,
         },
-        updateDelay: 20,
+        updateDelay: 1000,
         lightRadius: 15.0,       // windows and other lights in the models
         lightIntensity: 0.15,     // windows and other lights in the models
         signalRadius: 3.0,      // traffic light eyes
         signalIntensity: 5.0,    // traffic light eyes
         signalAnimMs: 800,       // duration of the rise / sink animation
+        //For snow
+        snowSpeed: 1.0,
+        snowSize: 0.04,
+        snowWind: 0.2,
+        snowOpacity: 0.9,
     };
 
     // Duration of the animation in milliseconds
@@ -197,10 +210,13 @@ class APIConnectionScene extends Scene {
     trafficFloors = new Map<Object3DProgram, Object3DProgram>();
     frameLightUniforms: Record<string, unknown> = {};
 
+    snowTime = 0;
+
     constructor(gl: WebGL2RenderingContext) {
         super(gl, {
             color: {vs: vsColorGLSL, fs: fsColorGLSL},
-            ambient:   {vs: vsAmbientGLSL,   fs: fsAmbientGLSL},
+            ambient: {vs: vsAmbientGLSL, fs: fsAmbientGLSL},
+            snow: {vs: vsSnowGLSL, fs: fsSnowGLSL},
         });
 
         // Configure the camera
@@ -393,7 +409,7 @@ class APIConnectionScene extends Scene {
         );
 
         // -----------------------------------
-        // Cube: base object
+        // Cube: base cube / destination
         // -----------------------------------
 
         const cubeArrays = {
@@ -401,52 +417,52 @@ class APIConnectionScene extends Scene {
                 numComponents: 3,
                 data: [
                     // Front
-                    -0.5, -0.5,  0.5,
-                    0.5, -0.5,  0.5,
-                    -0.5,  0.5,  0.5,
-                    -0.5,  0.5,  0.5,
-                    0.5, -0.5,  0.5,
-                    0.5,  0.5,  0.5,
+                    -0.5, -0.04,  0.5,
+                    0.5, -0.04,  0.5,
+                    -0.5,  0.04,  0.5,
+                    -0.5,  0.04,  0.5,
+                    0.5, -0.04,  0.5,
+                    0.5,  0.04,  0.5,
 
                     // Back
-                    -0.5, -0.5, -0.5,
-                    -0.5,  0.5, -0.5,
-                    0.5, -0.5, -0.5,
-                    -0.5,  0.5, -0.5,
-                    0.5,  0.5, -0.5,
-                    0.5, -0.5, -0.5,
+                    -0.5, -0.04, -0.5,
+                    -0.5,  0.04, -0.5,
+                    0.5, -0.04, -0.5,
+                    -0.5,  0.04, -0.5,
+                    0.5,  0.04, -0.5,
+                    0.5, -0.04, -0.5,
 
                     // Left
-                    -0.5, -0.5, -0.5,
-                    -0.5, -0.5,  0.5,
-                    -0.5,  0.5, -0.5,
-                    -0.5,  0.5, -0.5,
-                    -0.5, -0.5,  0.5,
-                    -0.5,  0.5,  0.5,
+                    -0.5, -0.04, -0.5,
+                    -0.5, -0.04,  0.5,
+                    -0.5,  0.04, -0.5,
+                    -0.5,  0.04, -0.5,
+                    -0.5, -0.04,  0.5,
+                    -0.5,  0.04,  0.5,
 
                     // Right
-                    0.5, -0.5, -0.5,
-                    0.5,  0.5, -0.5,
-                    0.5, -0.5,  0.5,
-                    0.5,  0.5, -0.5,
-                    0.5,  0.5,  0.5,
-                    0.5, -0.5,  0.5,
+                    0.5, -0.04, -0.5,
+                    0.5,  0.04, -0.5,
+                    0.5, -0.04,  0.5,
+                    0.5,  0.04, -0.5,
+                    0.5,  0.04,  0.5,
+                    0.5, -0.04,  0.5,
 
                     // Top
-                    -0.5,  0.5, -0.5,
-                    -0.5,  0.5,  0.5,
-                    0.5,  0.5, -0.5,
-                    -0.5,  0.5,  0.5,
-                    0.5,  0.5,  0.5,
-                    0.5,  0.5, -0.5,
+                    -0.5,  0.04, -0.5,
+                    -0.5,  0.04,  0.5,
+                    0.5,  0.04, -0.5,
+                    -0.5,  0.04,  0.5,
+                    0.5,  0.04,  0.5,
+                    0.5,  0.04, -0.5,
 
                     // Bottom
-                    -0.5, -0.5, -0.5,
-                    0.5, -0.5, -0.5,
-                    -0.5, -0.5,  0.5,
-                    0.5, -0.5, -0.5,
-                    0.5, -0.5,  0.5,
-                    -0.5, -0.5,  0.5,
+                    -0.5, -0.04, -0.5,
+                    0.5, -0.04, -0.5,
+                    -0.5, -0.04,  0.5,
+                    0.5, -0.04, -0.5,
+                    0.5, -0.04,  0.5,
+                    -0.5, -0.04,  0.5,
                 ],
             },
             a_color: {
@@ -489,6 +505,21 @@ class APIConnectionScene extends Scene {
         const ambientObject = this.addObject("ambientbox", "ambient", ambientArrays, [1, 1, 1, 1]);
 
         this.loadSkyboxTexture([ambPx, ambNx, ambPy, ambNy, ambPz, ambNz]);
+
+        // -----------------------------------
+        // Snow
+        // -----------------------------------
+        const snowPos: number[] = [];
+        const snowSeed: number[] = [];
+        for (let i = 0; i < SNOW_COUNT; i++) {
+            snowPos.push(Math.random(), Math.random(), Math.random());
+            snowSeed.push(Math.random());
+        }
+
+        this.addObject("snow", "snow", {
+            a_position: { numComponents: 3, data: snowPos },
+            a_seed:     { numComponents: 1, data: snowSeed },
+        }, [1, 1, 1, 1]);
 
         // -----------------------------------
         // Load textures
@@ -678,6 +709,35 @@ class APIConnectionScene extends Scene {
         gl.depthMask(true);
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
+    }
+
+    drawSnow(viewProjectionMatrix: Mat4): void {
+        const { gl } = this;
+        const snow = this.getObject('snow');
+        const cam = this.camera.posArray;
+
+        // Transparent flakes: blend, but do not write depth
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+
+        gl.useProgram(snow.programInfo.program);
+        twgl.setUniforms(snow.programInfo, {
+            u_viewProjection: viewProjectionMatrix,
+            u_camPos: [cam[0], cam[1], cam[2]],
+            u_box: SNOW_BOX,
+            u_time: this.snowTime,
+            u_speed: this.settings.snowSpeed,
+            u_wind: this.settings.snowWind,
+            u_size: this.settings.snowSize,
+            u_opacity: this.settings.snowOpacity,
+            u_viewportHeight: gl.drawingBufferHeight,
+        });
+        gl.bindVertexArray(snow.vao);
+        twgl.drawBufferInfo(gl, snow.bufferInfo, gl.POINTS);
+
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
     }
 
     collectLights(max = 64): Record<string, unknown> {
@@ -971,6 +1031,9 @@ class APIConnectionScene extends Scene {
         this.renderObstacles(viewProjectionMatrix, deltaTime);
         this.renderAgents(viewProjectionMatrix, deltaTime);
 
+        this.snowTime += deltaTime / 1000;
+        this.drawSnow(viewProjectionMatrix);    
+
         // Update the scene after the elapsed duration
         if (this.elapsed >= this.settings.updateDelay) {
             this.elapsed = 0;
@@ -1044,22 +1107,21 @@ class APIConnectionScene extends Scene {
     setupUI() {
 
         const gui = new GUI();
-
         gui.add(this.settings, 'lightRadius', 0.5, 15).name('Light radius');
-        gui.add(this.settings, 'signalRadius', 0.5, 15).name('Traffic light radius');
         gui.add(this.settings, 'lightIntensity', 0, 3).name('Light intensity');
+        
+        gui.add(this.settings, 'signalRadius', 0.5, 15).name('Traffic light radius');
         gui.add(this.settings, 'signalIntensity', 0, 5).name('Traffic light intensity');
 
         const animFolder = gui.addFolder('Animation:');
-
         animFolder.add(this.settings, 'signalAnimMs', 100, 2000).name('Traffic light anim (ms)');
-        
-        animFolder.add(
-            this.settings,
-            'updateDelay',
-            0,
-            2000
-        );
+        animFolder.add(this.settings, 'updateDelay', 0, 2000);
+
+        const snowFolder = gui.addFolder('Snow:');
+        snowFolder.add(this.settings, 'snowSpeed', 0, 5).name('Fall speed');
+        snowFolder.add(this.settings, 'snowSize', 0.01, 0.15).name('Flake size');
+        snowFolder.add(this.settings, 'snowWind', -2, 2).name('Wind');
+        snowFolder.add(this.settings, 'snowOpacity', 0, 1).name('Opacity');
     }
 }
 

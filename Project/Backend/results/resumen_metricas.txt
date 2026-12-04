@@ -1,1 +1,1 @@
-Nodos transitables: 384\nVisitas registradas: 836\nTransiciones registradas: 816\nCoordenadas visitadas: 287/384\n
+Nodos transitables: 384\nVisitas registradas: 2057\nTransiciones registradas: 2007\nCoordenadas visitadas: 320/384\n

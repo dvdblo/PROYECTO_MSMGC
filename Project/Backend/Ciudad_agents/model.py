@@ -417,7 +417,7 @@ class CityModel(Model):
         self.total_cars = N
         self.cars_created = 0
         self.current_step = 0
-        self.spawn_interval = 1
+        self.spawn_interval = 5
         self.total_arrived = 0
         self.competition_interval = 10
 
