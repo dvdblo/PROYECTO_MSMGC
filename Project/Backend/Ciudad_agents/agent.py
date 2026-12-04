@@ -136,9 +136,12 @@ class Car(CellAgent):
 
             self.reached_destination = True
 
+            # Update total arrived cars
+            self.model.total_arrived += 1
+
             # Remove the car from the model
             self.remove()
-
+            
     def step(self):
         """
         Advances the car one cell along its calculated path.

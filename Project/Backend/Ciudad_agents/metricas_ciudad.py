@@ -201,13 +201,13 @@ import json
 
 def send_competition_metrics(current_cars, total_arrived, total_spawned):
 
-    url = "http://localhost:5000/api/"
-    endpoint = "validate_attempt"
+    url = "http://10.49.12.56:5000/api/"
+    endpoint = "attempt"
 
     data = {
-        "year": 2024,
-        "classroom": 301,
-        "name": "Equipo 1",
+        "year": 2026,
+        "classroom": 322,
+        "name": "Villa Navideña",
         "current_cars": current_cars,
         "total_arrived": total_arrived,
         "total_spawned": total_spawned
@@ -217,19 +217,17 @@ def send_competition_metrics(current_cars, total_arrived, total_spawned):
         "Content-Type": "application/json"
     }
 
-    try:
-        response = requests.post(
-            url + endpoint,
-            data=json.dumps(data),
-            headers=headers,
-            timeout=5
-        )
+    # try:
+    response = requests.post(url + endpoint, json=data, timeout=10)
+    status = "successful" if response.status_code == 200 else "failed"
+    print(f"Request {status}. Status code: {response.status_code}")
+    print("Response:", response.json())
 
-        print(
-            "Request " + "successful" if response.status_code == 200 else "failed",
-            "Status code:", response.status_code
-        )
-        print("Response:", response.json())
+    print(
+        "Request " + "successful" if response.status_code == 200 else "failed",
+        "Status code:", response.status_code
+    )
+    print("Response:", response.json())
 
-    except requests.RequestException as error:
-        print("Error sending metrics:", error)
+    # except requests.RequestException as error:
+    #     print("Error sending metrics:", error)

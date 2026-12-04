@@ -174,9 +174,9 @@ class APIConnectionScene extends Scene {
             y: 50,
             z: 50,
         },
-        updateDelay: 1000,
+        updateDelay: 20,
         lightRadius: 15.0,       // windows and other lights in the models
-        lightIntensity: 0.04,     // windows and other lights in the models
+        lightIntensity: 0.15,     // windows and other lights in the models
         signalRadius: 3.0,      // traffic light eyes
         signalIntensity: 5.0,    // traffic light eyes
         signalAnimMs: 800,       // duration of the rise / sink animation
