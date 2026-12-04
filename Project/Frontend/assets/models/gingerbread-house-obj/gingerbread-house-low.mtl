@@ -1,0 +1,14 @@
+# Blender 5.3.0 MTL File: 'None'
+# www.blender.org
+
+newmtl gingerbread-house_body_pbr
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Kd gingerbread-house_body_basecolor.jpg
+map_Ns gingerbread-house_body_metallic-gingerbread-house_body_roughness_roughness.jpg
+map_refl gingerbread-house_body_metallic-gingerbread-house_body_roughness_metallic.jpg
+map_Bump -bm 1.000000 gingerbread-house_body_normal.jpg

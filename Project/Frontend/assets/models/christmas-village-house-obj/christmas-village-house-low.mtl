@@ -1,0 +1,24 @@
+# Blender 5.3.0 MTL File: 'None'
+# www.blender.org
+
+newmtl christmas-village-house_body_pbr
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Kd christmas-village-house_body_basecolor.jpg
+map_Ns christmas-village-house_body_metallic-christmas-village-house_body_roughness_roughness.jpg
+map_refl christmas-village-house_body_metallic-christmas-village-house_body_roughness_metallic.jpg
+map_Bump -bm 1.000000 christmas-village-house_body_normal.jpg
+
+newmtl christmas-village-house_window_glow_x
+Ns 360.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.904661 0.665387 0.250158
+Ks 0.500000 0.500000 0.500000
+Ke 1.537924 1.131158 0.425269
+Ni 1.500000
+d 1.000000
+illum 2

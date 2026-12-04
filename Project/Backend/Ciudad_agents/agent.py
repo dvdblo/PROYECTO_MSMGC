@@ -133,7 +133,7 @@ class Car(CellAgent):
 
             # Remove the car from the simulation once it arrives.
             self.remove()
-
+            
     def step(self):
         """Advances the car by executing its movement logic."""
         self.move()

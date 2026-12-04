@@ -1,0 +1,24 @@
+# Blender 5.3.0 MTL File: 'None'
+# www.blender.org
+
+newmtl sleigh_body_pbr
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Kd sleigh_body_basecolor.jpg
+map_Ns sleigh_body_metallic-sleigh_body_roughness_roughness.jpg
+map_refl sleigh_body_metallic-sleigh_body_roughness_metallic.jpg
+map_Bump -bm 1.000000 sleigh_body_normal.jpg
+
+newmtl sleigh_lantern_glow_x
+Ns 360.000000
+Ka 1.000000 1.000000 1.000000
+Kd 1.000000 0.791298 0.391572
+Ks 0.500000 0.500000 0.500000
+Ke 1.700000 1.345206 0.665673
+Ni 1.500000
+d 1.000000
+illum 2

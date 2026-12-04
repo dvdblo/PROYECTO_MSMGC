@@ -10,7 +10,7 @@
 }
 
 body {
-    background: linear-gradient(0deg, #262626 0%, #3b3b3b 100%);
+    background: linear-gradient(0deg, #b8c5ec 0%, #085da7 100%);
     width: 100vw;
     height: 100vh;
     box-sizing: border-box;
@@ -29,9 +29,9 @@ body {
 
 #headerContainer{
   grid-area: header;
-  background-color: rgb(40, 40, 40);
+  background-color: #085da7;
   color: whitesmoke;
-  border-bottom: 2px solid #525252;
+  border-bottom: 5px solid #b8c5ec;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -39,6 +39,7 @@ body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
+  box-shadow: 0 20px 50px rgb(0, 0, 0);
 }
 #headerContainer p{
   margin: 0px;
@@ -60,7 +61,7 @@ canvas {
 }
 
 #canvas {
-  background-color: White;
+  background-color: #b8c5ec;
   border: 4px solid #4b4b4b;
   border-radius: 15px;
   grid-area: main;

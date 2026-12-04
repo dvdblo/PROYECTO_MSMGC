@@ -235,13 +235,13 @@ def send_competition_metrics(current_cars, total_arrived, total_spawned):
     """
 
     url = "http://localhost:5000/api/"
-    endpoint = "validate_attempt"
+    endpoint = "attempt"
 
     # Prepare the data required by the competition API.
     data = {
-        "year": 2024,
-        "classroom": 301,
-        "name": "Equipo 1",
+        "year": 2026,
+        "classroom": 322,
+        "name": "Villa Navideña",
         "current_cars": current_cars,
         "total_arrived": total_arrived,
         "total_spawned": total_spawned
